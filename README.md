@@ -168,7 +168,8 @@ Move the yaml and its folder together to share or relocate a flake.
 Flake Generate and Flake Generate Animation save no metadata inside the PNG /
 MP4. The prompt and workflow of each output go to
 `.flake_metadata/<file name>.json` next to it (not written with
-`--disable-metadata`).
+`--disable-metadata`). Dropping an output into ComfyUI restores its workflow
+from that file, found by file name and size anywhere under the output folder.
 
 The workflow saved for a Flake Generate image carries the flakes and model
 presets that made it (linked flakes included): their yaml, cover and folder

@@ -816,6 +816,23 @@ async def _upload_preset_cover(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "name": name})
 
 
+@routes.get("/flakes/metadata")
+async def _output_metadata(request: web.Request) -> web.Response:
+    """The prompt and workflow saved in ``.flake_metadata`` for a dropped
+    output file (#480), found by its name and size in the output directory."""
+    filename = request.query.get("filename", "").strip()
+    if not filename:
+        return _bad_request("missing 'filename' query param")
+    try:
+        size = int(request.query.get("size", ""))
+        sidecar = await asyncio.to_thread(flake_io.find_metadata_sidecar, folder_paths.get_output_directory(), filename, size)
+    except ValueError as exc:
+        return _bad_request(str(exc))
+    if sidecar is None:
+        return _not_found(f"no metadata for '{filename}'")
+    return web.FileResponse(sidecar)
+
+
 @routes.post("/flakes/bundle/stage")
 async def _stage_bundle(request: web.Request) -> web.Response:
     """Stage the flake bundle embedded in a loaded workflow (#427) as
@@ -995,6 +1012,8 @@ async def _browse(_request: web.Request) -> web.Response:
                 seen.add(os.path.normcase(item))
                 full = os.path.join(target, item)
                 if os.path.isdir(full):
+                    if item.startswith("."):  # .flake_metadata sidecars (#480)
+                        continue
                     entries.append({"name": item, "type": "dir"})
                 elif os.path.isfile(full):
                     if exts and not item.lower().endswith(exts):

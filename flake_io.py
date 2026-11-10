@@ -823,6 +823,26 @@ def write_metadata_sidecar(path: str, prompt: Any, extra_pnginfo: dict[str, Any]
         json.dump({"prompt": prompt, **(extra_pnginfo or {})}, f)
 
 
+def find_metadata_sidecar(root: str, filename: str, size: int) -> str | None:
+    """Sidecar of the newest file under *root* named *filename* (a bare name)
+    with *size* bytes, so a dropped output restores its workflow (#480)."""
+    if "/" in filename or "\\" in filename or ".." in filename:
+        raise ValueError(f"filename must be a bare file name: {filename!r}")
+    name = os.path.normcase(filename)
+    found, newest = None, None
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        for fn in filenames:
+            if os.path.normcase(fn) != name:
+                continue
+            path = os.path.join(dirpath, fn)
+            sidecar = metadata_sidecar_path(path)
+            st = os.stat(path)
+            if st.st_size == size and (newest is None or st.st_mtime > newest) and os.path.isfile(sidecar):
+                found, newest = sidecar, st.st_mtime
+    return found
+
+
 def _is_inside(path: str, root: str) -> bool:
     try:
         _ensure_inside(path, root)

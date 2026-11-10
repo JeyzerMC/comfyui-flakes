@@ -29,7 +29,7 @@ def _setup():
     sys.modules["folder_paths"] = fp
 
     web = types.SimpleNamespace(
-        Request=object, Response=lambda body, content_type: types.SimpleNamespace(status=200, body=body, content_type=content_type),
+        Request=object, FileResponse=lambda path: types.SimpleNamespace(status=200, path=path), Response=lambda body, content_type: types.SimpleNamespace(status=200, body=body, content_type=content_type),
         json_response=lambda data, status=200: types.SimpleNamespace(status=status, data=data))
     sys.modules["aiohttp"] = types.SimpleNamespace(web=web)
     sys.modules["aiohttp.web"] = web
@@ -114,6 +114,62 @@ def test_parent_of_models_is_refused(models):
 def test_diffusion_model_sibling_image(models):
     resp = asyncio.run(srv._get_diffusion_model_sibling_image(_Request(query={"path": "wan_high.safetensors"})))
     assert (resp.status, resp.content_type) == (200, "image/png")
+
+
+def test_browse_hides_dot_directories(models, tmp_path):
+    out = tmp_path / "output"
+    (out / ".flake_metadata").mkdir(parents=True)
+    (out / "sub").mkdir()
+    (out / "a.png").write_bytes(b"x")
+    fp.get_output_directory = lambda: str(out)
+    resp = asyncio.run(srv._browse(_Request({"type": "output"})))
+    assert _names(resp) == {"sub", "a.png"}
+
+
+def _output(tmp_path, files):
+    """Output dir holding {relative path: (bytes, mtime, has sidecar)}."""
+    out = tmp_path / "output"
+    for rel, (data, mtime, sidecar) in files.items():
+        path = out / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        os.utime(path, (mtime, mtime))
+        if sidecar:
+            srv.flake_io.write_metadata_sidecar(str(path), {"rel": rel}, {"workflow": {"rel": rel}})
+    fp.get_output_directory = lambda: str(out)
+    return out
+
+
+def _metadata(filename, size):
+    return asyncio.run(srv._output_metadata(_Request(query={"filename": filename, "size": str(size)})))
+
+
+def test_metadata_newest_same_size_match_wins(tmp_path):
+    out = _output(tmp_path, {
+        "a/img.png": (b"xx", 100, True),
+        "b/img.png": (b"xx", 300, True),
+        "c/img.png": (b"xxx", 500, True),
+        "d/img.png": (b"xx", 900, False),
+    })
+    resp = _metadata("IMG.png" if os.name == "nt" else "img.png", 2)
+    assert resp.path == srv.flake_io.metadata_sidecar_path(str(out / "b" / "img.png"))
+
+
+def test_metadata_skips_dot_directories(tmp_path):
+    _output(tmp_path, {".hidden/img.png": (b"xx", 100, True)})
+    assert _metadata("img.png", 2).status == 404
+
+
+def test_metadata_misses_without_sidecar_or_size(tmp_path):
+    _output(tmp_path, {"img.png": (b"xx", 100, False), "other.png": (b"xx", 100, True)})
+    assert _metadata("img.png", 2).status == 404
+    assert _metadata("other.png", 3).status == 404
+
+
+@pytest.mark.parametrize("filename", ["../img.png", "a/img.png", "a\\img.png", ".."])
+def test_metadata_rejects_paths(tmp_path, filename):
+    _output(tmp_path, {})
+    assert _metadata(filename, 2).status == 400
 
 
 def test_roots_exclude_temp_local_root(tmp_path):
