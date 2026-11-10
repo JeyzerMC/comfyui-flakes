@@ -51,6 +51,7 @@ export async function saveFlakeApi(name, data, family = "", baseRootIndex = null
     invalidateList();
     delete META_CACHE[name];
     delete DEFAULTS_CACHE[name];
+    delete AUTO_CAPTION_CACHE[name];
     const result = await r.json().catch(() => ({}));
     return result.name || name;
 }
@@ -279,6 +280,7 @@ export async function fetchLoraVariantSiblingImagePath(loraPath, group, choice) 
 
 const META_CACHE = {};
 const DEFAULTS_CACHE = {};
+const AUTO_CAPTION_CACHE = {};
 export async function fetchFlakeMeta(name) {
     if (META_CACHE[name]) return META_CACHE[name];
     const r = await fetch(`/flakes/meta?name=${encodeURIComponent(name)}`);
@@ -286,6 +288,7 @@ export async function fetchFlakeMeta(name) {
     const d = await r.json();
     META_CACHE[name] = d.variants || d.options || {};
     DEFAULTS_CACHE[name] = d.defaults || {};
+    AUTO_CAPTION_CACHE[name] = !!d.auto_caption;
     return META_CACHE[name];
 }
 
@@ -293,6 +296,11 @@ export async function fetchFlakeMeta(name) {
 // fetchFlakeMeta has loaded it.
 export function cachedVariantDefaults(name) {
     return DEFAULTS_CACHE[name];
+}
+
+// Whether an animate flake has `auto_caption: true`, once fetchFlakeMeta has loaded it.
+export function cachedAutoCaption(name) {
+    return AUTO_CAPTION_CACHE[name];
 }
 
 // Synchronous best-effort count of a flake's full variant-combination set

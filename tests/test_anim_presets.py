@@ -124,6 +124,24 @@ def test_mh3_preset_round_trip():
         assert (p.shift_high, p.shift_low, p.refiner_step) == (None, None, None)
 
 
+def test_anim_preset_caption_fields_round_trip():
+    with _roots():
+        name = fio.save_preset("cap", {
+            "caption_model": "qwen3vl_8b.safetensors",
+            "caption_instruction": "Describe the fennec girl, then her action.",
+        }, family="Wan 2.2", kind="anim")
+        p = fio.load_anim_preset(name)
+        assert p.caption_model == "qwen3vl_8b.safetensors"
+        assert p.caption_instruction == "Describe the fennec girl, then her action."
+        assert fio.read_preset_raw(name) == {
+            "caption_model": "qwen3vl_8b.safetensors",
+            "caption_instruction": "Describe the fennec girl, then her action.",
+        }
+
+        plain = fio.load_anim_preset(fio.save_preset("plain", {"steps": 6}, family="MiniMax H3", kind="anim"))
+        assert (plain.caption_model, plain.caption_instruction) == (None, "")
+
+
 def test_anim_preset_save_rejects_unknown_family():
     with _roots():
         assert _raises_value_error(lambda: fio.save_preset("x", {}, family="SDXL/Base", kind="anim"))
@@ -189,6 +207,19 @@ def test_anim_flake_round_trip_with_low_lora():
         # Image flakes keep an empty LOW file.
         img = fio.save_flake("hero", {"loras": [{"path": "hero.safetensors"}]}, family="SDXL/Base")
         assert (fio.load_flake(img).loras[0].path_low, fio.load_flake(img).loras[0].name_low) == ("", "")
+
+
+def test_anim_flake_auto_caption_round_trip():
+    with _roots():
+        name = fio.save_flake("dance", {"prompt": {"positive": "she dances"}, "auto_caption": True},
+                              family="Wan 2.2", kind="anim")
+        assert fio.read_flake_raw(name)["auto_caption"] is True
+        assert fio.load_flake(name).auto_caption is True
+        assert fio.resolve({"name": name}).auto_caption is True
+
+        plain = fio.save_flake("wave", {"prompt": {"positive": "she waves"}}, family="Wan 2.2", kind="anim")
+        assert "auto_caption" not in fio.read_flake_raw(plain)
+        assert fio.load_flake(plain).auto_caption is False
 
 
 def test_anim_flake_lists_cover_and_delete():

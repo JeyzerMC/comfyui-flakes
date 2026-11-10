@@ -149,7 +149,8 @@ async def _flake_meta(request: web.Request) -> web.Response:
     # Return both keys for a transitional window; clients should prefer
     # `variants`.
     variants = {group: list(choices.keys()) for group, choices in flake.variants.items()}
-    return web.json_response({"name": name, "variants": variants, "options": variants, "defaults": flake_io.variant_defaults(flake)})
+    return web.json_response({"name": name, "variants": variants, "options": variants, "defaults": flake_io.variant_defaults(flake),
+                              "auto_caption": flake.auto_caption})
 
 
 @routes.get("/flakes/get")

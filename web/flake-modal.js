@@ -190,6 +190,20 @@ export async function openEditModal({ mode, name, data, dirs, family = "SDXL/Bas
             paintFav();
             titleRow.appendChild(favBtn);
         }
+        // Animate flakes: the preset's caption model writes the video prompt
+        // from each start image, carrying out this flake's action.
+        let autoCaptionChk = null;
+        if (animFamily) {
+            const lbl = document.createElement("label");
+            lbl.title = "Write the video prompt for each start image with the preset's caption model";
+            css(lbl, "margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;color:#aaa;cursor:pointer;");
+            autoCaptionChk = document.createElement("input");
+            autoCaptionChk.type = "checkbox";
+            autoCaptionChk.checked = !!data.auto_caption;
+            css(autoCaptionChk, "cursor:pointer;margin:0;");
+            lbl.append(autoCaptionChk, "Auto-caption");
+            titleRow.appendChild(lbl);
+        }
         content.appendChild(titleRow);
 
         // ---- Top section: name, path, cover image ----
@@ -1917,6 +1931,7 @@ if (!activeFields.includes("controlnets") && fieldState.controlnets._.length > 0
             if (serieInput && serieInput.value.trim()) ordered.serie = serieInput.value.trim();
             if (outputStemInput && outputStemInput.value.trim()) ordered.output_stem = outputStemInput.value.trim();
             if (favorite) ordered.favorite = true;
+            if (autoCaptionChk?.checked) ordered.auto_caption = true;
 
             // Save fields in the user-selected order so YAML key order is preserved
             for (const ft of activeFields) {

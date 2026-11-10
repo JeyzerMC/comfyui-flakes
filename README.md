@@ -313,6 +313,16 @@ All files load with ComfyUI's core loaders (diffusion models, text encoders,
 VAEs), so they go in the usual `models/` folders. Wan 2.2 LoRAs take a high and
 a low file. MiniMax H3 videos are 24 fps with generated audio.
 
+Auto-caption fields:
+
+- `caption_model` (animate preset): a full Qwen3-VL 4B/8B file in
+  `models/text_encoders/` that writes the video prompt from each start image.
+- `caption_instruction` (animate preset): replaces the family's built-in
+  caption instruction; empty uses the built-in one.
+- `auto_caption: true` (animate flake, **Auto-caption** in the editor title):
+  jobs with this flake get their prompt from the preset's caption model, which
+  carries out the flake's action.
+
 Flake Generate Animation:
 
 - The video's short edge comes from the preset's resolution (480p / 580p /

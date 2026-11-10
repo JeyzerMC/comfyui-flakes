@@ -202,6 +202,10 @@ class AnimPreset:
     positive: str = ""
     negative: str = ""
     loras: list[LoraEntry] = field(default_factory=list)
+    # Auto-caption: a full Qwen3-VL text_encoders file, and an override of the
+    # family's built-in instruction (empty = built-in).
+    caption_model: str | None = None
+    caption_instruction: str = ""
 
 # ---------------------------------------------------------------------------
 # Flake dataclass + ControlNetEntry
@@ -301,6 +305,8 @@ class Flake:
     # still switch them; toggler tokens as (name, on) (#462).
     options: dict[str, PromptOption] = field(default_factory=dict)
     toggler: list[tuple[str, bool]] = field(default_factory=list)
+    # Animate flakes: the preset's caption model writes the video prompt.
+    auto_caption: bool = False
 
 # ---------------------------------------------------------------------------
 # Directory helpers
@@ -1214,6 +1220,7 @@ def _flake_from_raw(name: str, raw: dict[str, Any]) -> Flake:
         flake_link=(links[0] if links else None),
         options=_parse_prompt_options(raw),
         toggler=_parse_toggler(raw),
+        auto_caption=bool(raw.get("auto_caption")),
     )
 
 
@@ -1905,6 +1912,8 @@ def load_anim_preset(name: str) -> AnimPreset:
         positive=str(prompt.get("positive", "") or ""),
         negative=str(prompt.get("negative", "") or ""),
         loras=_parse_lora_list(raw.get("loras")),
+        caption_model=raw.get("caption_model") or None,
+        caption_instruction=str(raw.get("caption_instruction") or ""),
     )
 
 # ---------------------------------------------------------------------------

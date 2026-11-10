@@ -717,6 +717,27 @@ pathWrap.appendChild(makeComfyLabel("Output path"));
         }
         renderNegative();
 
+        // Vision model that writes the video prompt for auto-caption flakes.
+        const captionModelWrap = makeSearchableDropdown([], data.caption_model || "", "Select caption model...");
+        const captionTA = makeTextarea(data.caption_instruction || "", "Empty uses the built-in instruction for this family", 2);
+        if (anim) {
+            const captionRow = document.createElement("div");
+            css(captionRow, "display:flex;gap:8px;align-items:flex-start;");
+            const cmCol = document.createElement("div");
+            css(cmCol, "flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;");
+            cmCol.appendChild(makeComfyLabel("Caption model"));
+            cmCol.appendChild(captionModelWrap.container);
+            attachModelPicker(captionModelWrap, "text_encoders", "None");
+            const ciCol = document.createElement("div");
+            css(ciCol, "flex:2;min-width:0;display:flex;flex-direction:column;gap:4px;");
+            ciCol.appendChild(makeComfyLabel("Caption instruction"));
+            css(captionTA, "background:#1a1a1a;color:#ddd;border:1px solid #333;padding:8px;border-radius:6px;font-size:13px;width:100%;box-sizing:border-box;font-family:inherit;outline:none;");
+            attachAutoGrow(captionTA);
+            ciCol.appendChild(captionTA);
+            captionRow.append(cmCol, ciCol);
+            content.appendChild(captionRow);
+        }
+
         // LoRAs and flake links applied whenever the preset is used, edited
         // like the flake editor's fields.
         const presetLoras = JSON.parse(JSON.stringify(data.loras || []));
@@ -770,6 +791,8 @@ pathWrap.appendChild(makeComfyLabel("Output path"));
                 ...Object.fromEntries(Object.entries(animNumbers).map(([k, sl]) => [k, sl.getValue()])),
                 resolution: resolutionDD.element.value,
                 prompt: { positive: promptState.positive, negative: promptState.negative ?? "" },
+                caption_model: captionModelWrap.element.value || undefined,
+                caption_instruction: captionTA.value.trim() || undefined,
                 loras: presetLoras.length ? serializeLoras(presetLoras) : undefined,
             } : {
                 display_name: (nameInput.value || "").trim() || undefined,
