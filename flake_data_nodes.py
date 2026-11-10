@@ -12,6 +12,7 @@ except Exception:
     _SAMPLER_TYPES = ("STRING", "STRING")
 
 import folder_paths
+from comfy.cli_args import args
 from nodes import KSampler, VAEDecode, SaveImage
 
 from . import flake_compose, flake_io
@@ -706,7 +707,7 @@ class FlakeGenerate:
         saver = SaveImage()
         output_dir = folder_paths.get_output_directory()
 
-        # Embed only what produced this image in the saved metadata (#346, #426).
+        # Keep only what produced this image in its metadata sidecar (#346, #426, #479).
         meta_prompt, meta_extra = _used_only_metadata(prompt, extra_pnginfo)
         # Inside the workflow: the frontend only hands that to extensions on drop.
         if meta_prompt and isinstance((meta_extra or {}).get("workflow"), dict):
@@ -728,23 +729,25 @@ class FlakeGenerate:
             _set_generate_image(meta_extra, unique_id, seed, {
                 "filename": f"{name.replace('%batch_num%', '0')}_{counter:05}.png",
                 "subfolder": subfolder, "type": "output"})
-            res = saver.save_images(out_imgs, filename_prefix=filename_prefix + marker,
-                                    prompt=meta_prompt, extra_pnginfo=meta_extra)
+            res = saver.save_images(out_imgs, filename_prefix=filename_prefix + marker)
             ui_imgs = res.get("ui", {}).get("images", [])
             # Strip the trailing underscore ComfyUI's SaveImage hardcodes
             # (e.g. "..._00001_.png" -> "..._00001.png").
             for img_info in ui_imgs:
+                folder = os.path.join(output_dir, img_info.get("subfolder", ""))
                 old_name = img_info["filename"]
                 if old_name.endswith("_.png"):
                     new_name = old_name[:-5] + ".png"
-                    old_path = os.path.join(output_dir, img_info.get("subfolder", ""), old_name)
-                    new_path = os.path.join(output_dir, img_info.get("subfolder", ""), new_name)
+                    old_path = os.path.join(folder, old_name)
+                    new_path = os.path.join(folder, new_name)
                     try:
                         if os.path.exists(old_path):
                             os.rename(old_path, new_path)
                             img_info["filename"] = new_name
                     except OSError:
                         pass
+                if not args.disable_metadata:
+                    flake_io.write_metadata_sidecar(os.path.join(folder, img_info["filename"]), meta_prompt, meta_extra)
             return ui_imgs
 
         regular_ui, ad_ui = [], []

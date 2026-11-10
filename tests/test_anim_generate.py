@@ -3,6 +3,7 @@ family, and the core node pipeline each family runs. The core nodes are stubs
 that record their calls; flake_anim_nodes and full_flake_node are the real
 modules, loaded like test_anim_preset_nodes.py."""
 import importlib.util
+import json
 import os
 import sys
 import types
@@ -29,9 +30,10 @@ def _setup():
     fp.base_path = os.getcwd()
     fp.folder_names_and_paths = {}
     sys.modules["folder_paths"] = fp
-    for name in ("comfy", "comfy.sd", "comfy.utils", "comfy.model_management", "comfy.ldm", "comfy.ldm.modules",
-                 "comfy.ldm.modules.attention", "comfy_api", "comfy_api.latest"):
+    for name in ("comfy", "comfy.sd", "comfy.utils", "comfy.model_management", "comfy.cli_args", "comfy.ldm",
+                 "comfy.ldm.modules", "comfy.ldm.modules.attention", "comfy_api", "comfy_api.latest"):
         sys.modules.setdefault(name, types.ModuleType(name))
+    sys.modules["comfy.cli_args"].args = types.SimpleNamespace(disable_metadata=False)
     mm = sys.modules["comfy.model_management"]
     mm.EXTRA_RESERVED_VRAM = 100
     sys.modules["comfy"].model_management = mm
@@ -64,6 +66,11 @@ def _setup():
 
 nodes, mm, anim = _setup()
 CALLS = []
+
+
+@pytest.fixture(autouse=True)
+def _output_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(anim.folder_paths, "get_output_directory", lambda: str(tmp_path), raising=False)
 
 
 class _Out:
@@ -152,7 +159,7 @@ def test_timing_per_family():
     assert anim._timing("mh3", {"duration": 5.0, "fps": 30}) == (120, 24)
 
 
-def test_wan22_pipeline():
+def test_wan22_pipeline(tmp_path):
     out = _run(_data("wan22"))
     assert [c[1][1] for c in _call("ModelSamplingSD3")] == [5.0, 3.0]
     assert [c[1][1] for c in _call("CLIPTextEncode")] == ["fennec ears twitch", "blurry"]
@@ -166,9 +173,17 @@ def test_wan22_pipeline():
     assert args == ("VAEDecode", 16, None)
     (_, args, hidden, _), = _call("SaveVideo")
     assert args[0] == "CreateVideo" and args[1].startswith("video/wan22/") and args[1].endswith("_fennec")
-    assert args[2] == "mp4" and hidden == {"PROMPT": {"1": {}}, "EXTRA_PNGINFO": {"workflow": {}}}
+    assert args[2] == "mp4" and hidden == {"PROMPT": None, "EXTRA_PNGINFO": None}
+    with open(tmp_path / "video" / ".flake_metadata" / "clip_00001_.mp4.json", encoding="utf-8") as f:
+        assert json.load(f) == {"prompt": {"1": {}}, "workflow": {}}
     assert out["ui"] == {"flake_videos": [{"filename": "clip_00001_.mp4", "subfolder": "video", "type": "output"}],
                          "seed": [7]}
+
+
+def test_disable_metadata_writes_no_sidecar(tmp_path, monkeypatch):
+    monkeypatch.setattr(anim.args, "disable_metadata", True)
+    _run(_data("wan22"))
+    assert not (tmp_path / "video" / ".flake_metadata").exists()
 
 
 def test_mh3_pipeline_decodes_audio():

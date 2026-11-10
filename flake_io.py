@@ -808,6 +808,21 @@ def picker_roots() -> list[str]:
     return roots
 
 
+def metadata_sidecar_path(path: str) -> str:
+    """Where the prompt and workflow of output file *path* are kept (#479):
+    ``.flake_metadata/<file name>.json`` next to it."""
+    folder, name = os.path.split(path)
+    return os.path.join(folder, ".flake_metadata", name + ".json")
+
+
+def write_metadata_sidecar(path: str, prompt: Any, extra_pnginfo: dict[str, Any] | None) -> None:
+    """Write what ComfyUI would have embedded in output file *path*."""
+    sidecar = metadata_sidecar_path(path)
+    os.makedirs(os.path.dirname(sidecar), exist_ok=True)
+    with open(sidecar, "w", encoding="utf-8") as f:
+        json.dump({"prompt": prompt, **(extra_pnginfo or {})}, f)
+
+
 def _is_inside(path: str, root: str) -> bool:
     try:
         _ensure_inside(path, root)

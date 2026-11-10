@@ -16,7 +16,10 @@ import types
 def _load_module():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     sys.modules.setdefault("folder_paths", types.ModuleType("folder_paths"))
-    nodes = sys.modules.setdefault("nodes", types.ModuleType("nodes"))
+    for name in ("comfy", "comfy.cli_args"):
+        sys.modules.setdefault(name, types.ModuleType(name))
+    sys.modules["comfy.cli_args"].args = types.SimpleNamespace(disable_metadata=False)
+    nodes =sys.modules.setdefault("nodes", types.ModuleType("nodes"))
     for attr in ("KSampler", "VAEDecode", "SaveImage"):
         if not hasattr(nodes, attr):
             setattr(nodes, attr, object)
@@ -289,3 +292,54 @@ def test_without_workflow():
     assert meta_extra is None
     assert meta_prompt["1"]["class_type"] == "FlakeModelPreset"
     _mod._set_generate_image(meta_extra, "5", 1234, {})
+
+
+class _Saver:
+    """SaveImage writing empty files named like ComfyUI does, under ``sub/``."""
+    def save_images(self, images, filename_prefix, prompt=None, extra_pnginfo=None):
+        assert prompt is None and extra_pnginfo is None
+        out = []
+        for i in range(1, len(images) + 1):
+            name = f"{filename_prefix}_{i:05}_.png"
+            open(os.path.join(_mod.folder_paths.get_output_directory(), "sub", name), "w").close()
+            out.append({"filename": name, "subfolder": "sub", "type": "output"})
+        return {"ui": {"images": out}}
+
+
+def _generate(monkeypatch, tmp_path):
+    (tmp_path / "sub").mkdir()
+    fp, images = _mod.folder_paths, [types.SimpleNamespace(shape=(64, 64, 3))] * 2
+    monkeypatch.setattr(fp, "get_output_directory", lambda: str(tmp_path), raising=False)
+    monkeypatch.setattr(fp, "get_save_image_path", lambda prefix, *a: ("", prefix, 1, "sub", prefix), raising=False)
+    monkeypatch.setattr(_mod.flake_compose, "maybe_zero_out_negative", lambda neg, cfg: neg, raising=False)
+    monkeypatch.setitem(sys.modules, "_flakemeta.flake_postprocess",
+                        types.SimpleNamespace(run_face_detailer=lambda imgs, *a, **k: imgs))
+    monkeypatch.setattr(_mod, "KSampler", lambda: types.SimpleNamespace(sample=lambda *a, **k: ("latent",)))
+    monkeypatch.setattr(_mod, "VAEDecode", lambda: types.SimpleNamespace(decode=lambda vae, latent: (images,)))
+    monkeypatch.setattr(_mod, "SaveImage", _Saver)
+    monkeypatch.setattr(_mod, "_flake_bundle", lambda prompt, nid: "bundle")
+    model = types.SimpleNamespace(model_options={"transformer_options": {}})
+    flake_data = ((model, "clip", "vae"), ("pos", "neg", "latent", 64, 64, "p", "n"), (4, 1.0, "euler", "simple", 1.0))
+    prompt, extra = _fixture()
+    _mod.FlakeGenerate().execute(flake_data, 1234, adetailer="A/B", prompt=prompt, extra_pnginfo=extra, unique_id="5")
+
+
+def test_generate_writes_a_sidecar_per_saved_image(monkeypatch, tmp_path):
+    _generate(monkeypatch, tmp_path)
+    names = ["ComfyUI_00001.png", "ComfyUI_00002.png", "ComfyUI_ad_00001.png", "ComfyUI_ad_00002.png"]
+    assert sorted(os.listdir(tmp_path / "sub" / ".flake_metadata")) == [n + ".json" for n in names]
+    for name in names:
+        assert (tmp_path / "sub" / name).exists()
+        with open(tmp_path / "sub" / ".flake_metadata" / f"{name}.json", encoding="utf-8") as f:
+            meta = json.load(f)
+        assert meta["prompt"]["1"]["class_type"] == "FlakeModelPreset"
+        assert meta["workflow"]["extra"]["flake_bundle"] == "bundle"
+        # Each variant's sidecar points Flake Generate at that variant's first image.
+        first = "ComfyUI_ad_00001.png" if "_ad_" in name else "ComfyUI_00001.png"
+        assert _wf(meta, "5")["properties"]["_last_image"]["filename"] == first
+
+
+def test_disable_metadata_writes_no_sidecar(monkeypatch, tmp_path):
+    monkeypatch.setattr(_mod.args, "disable_metadata", True)
+    _generate(monkeypatch, tmp_path)
+    assert sorted(os.listdir(tmp_path / "sub")) == ["ComfyUI_00001.png", "ComfyUI_00002.png", "ComfyUI_ad_00001.png", "ComfyUI_ad_00002.png"]

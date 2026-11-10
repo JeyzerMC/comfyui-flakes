@@ -165,10 +165,15 @@ Move the yaml and its folder together to share or relocate a flake.
 
 #### Sharing through images
 
-Images saved by Flake Generate carry the flakes and model presets that made
-them (linked flakes included): their yaml, cover and folder files, without the
-model weights. Dropping such an image into ComfyUI loads them as local flakes,
-so only the checkpoint and LoRA files have to be supplied.
+Flake Generate and Flake Generate Animation save no metadata inside the PNG /
+MP4. The prompt and workflow of each output go to
+`.flake_metadata/<file name>.json` next to it (not written with
+`--disable-metadata`).
+
+The workflow saved for a Flake Generate image carries the flakes and model
+presets that made it (linked flakes included): their yaml, cover and folder
+files, without the model weights. Dropping such an image into ComfyUI loads
+them as local flakes, so only the checkpoint and LoRA files have to be supplied.
 
 - Local flakes and presets stay with the workflow (they are kept in it and
   staged in ComfyUI's temp folder on load) and are not saved on disk: their

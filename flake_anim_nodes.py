@@ -9,6 +9,7 @@ import os
 import comfy.model_management
 import folder_paths
 import nodes
+from comfy.cli_args import args
 from comfy_api.latest import io
 
 from . import flake_families, flake_io
@@ -347,7 +348,11 @@ class FlakeGenerateAnimation:
 
         video = m["CreateVideo"].execute(images, fps, audio).result[0]
         fs = data["filename_state"]
-        save = m["SaveVideo"].PREPARE_CLASS_CLONE(
-            {"hidden_inputs": {io.Hidden.prompt: prompt, io.Hidden.extra_pnginfo: extra_pnginfo}})
+        # The metadata goes to a sidecar, not the mp4 (#479).
+        save = m["SaveVideo"].PREPARE_CLASS_CLONE({"hidden_inputs": {io.Hidden.prompt: None, io.Hidden.extra_pnginfo: None}})
         saved = save.execute(video, _build_filename_prefix(fs["preset"], fs["stems"]), "mp4").ui.as_dict()["images"]
+        if not args.disable_metadata:
+            for v in saved:
+                path = os.path.join(folder_paths.get_output_directory(), v["subfolder"], v["filename"])
+                flake_io.write_metadata_sidecar(path, prompt, extra_pnginfo)
         return {"ui": {"flake_videos": saved, "seed": [seed]}}
