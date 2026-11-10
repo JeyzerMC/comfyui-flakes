@@ -267,3 +267,102 @@ def test_default_attention_keeps_the_models():
     data["models"] = {"model": _Model("model")}
     _run(data)
     assert _call("MiniMaxH3SigmaShift")[0][1][0] is data["models"]["model"]
+
+
+def test_caption_replaces_the_positive_prompt():
+    out = _run(_data("wan22"), caption="a fennec girl waves at the camera")
+    assert [c[1][1] for c in _call("CLIPTextEncode")] == ["a fennec girl waves at the camera", "blurry"]
+    assert out["ui"]["flake_caption"] == ["a fennec girl waves at the camera"]
+    _run(_data("mh3"), caption="she hums")
+    assert _call("MiniMaxH3ImageToVideo")[0][1][2] == "she hums"
+    assert "flake_caption" not in _run(_data("mh3"))["ui"]
+
+
+# Caption pre-pass (#483): inline flakes, a toggler switching an upstream option.
+FOX = {"inline": True, "content": {"prompt": {"positive": "fox girl", "negative": "static"},
+                                   "prompt_options": [{"name": "tails", "positive": "nine tails", "default": True}]}}
+CLOSE = {"inline": True, "content": {"prompt": {"positive": "close-up"}, "toggler": "-tails"}}
+
+
+def _anim_preset(name, caption_model, **kw):
+    base = dict(steps=4, cfg=1.0, sampler="euler", scheduler="simple", clip_type="WAN", fps=16, duration=5.0,
+                resolution="720p", family="wan22", positive=" a fennec girl ", negative="blurry")
+    return anim.flake_io.AnimPreset(name=name, caption_model=caption_model, **{**base, **kw})
+
+
+@pytest.fixture
+def caption_env(monkeypatch):
+    presets = {p.name: p for p in (
+        _anim_preset("wan", "qwen3vl_8b.safetensors"),
+        _anim_preset("mh3", "qwen3vl_4b.safetensors", family="mh3", caption_instruction="Be brief."),
+        _anim_preset("wan_too", "qwen3vl_8b.safetensors", positive="tail wag"),
+        _anim_preset("none", None),
+    )}
+    monkeypatch.setattr(anim.flake_io, "load_anim_preset", lambda name: presets[name])
+    monkeypatch.setattr(anim, "_resolve_model_name", lambda category, name: f"{category}/{name}")
+    monkeypatch.setattr(anim, "_load_cn_image", lambda ref: f"loaded:{ref}")
+    loads = []
+
+    def load_clip(name, type):
+        loads.append((name, type))
+        return (f"clip:{name}",)
+
+    def generate(clip, prompt, max_length, sampling_mode, **kw):
+        CALLS.append(("TextGenerate", (clip, prompt, max_length, sampling_mode), kw, None))
+        return _Out(f" {clip} | {prompt} \n", "")
+
+    monkeypatch.setitem(nodes.NODE_CLASS_MAPPINGS, "CLIPLoader", lambda: types.SimpleNamespace(load_clip=load_clip))
+    monkeypatch.setitem(nodes.NODE_CLASS_MAPPINGS, "TextGenerate", types.SimpleNamespace(execute=generate))
+    CALLS.clear()
+    return loads
+
+
+def _caption(jobs):
+    return anim.FlakeAnimCaption().execute(json.dumps(jobs))["ui"]["flake_captions"]
+
+
+def test_caption_direction_text_matches_the_chain(caption_env):
+    chain = [json.dumps([FOX]), json.dumps([CLOSE])]
+    data = {"pos_text": "a fennec girl", "neg_text": "blurry", "models": {}, "image": None,
+            "filename_state": {"stems": [], "loras": []}}
+    for flakes_json in chain:
+        data = anim.FlakeAnimStack().execute("Wan 2.2", data, flakes_json)[0]
+    assert data["pos_text"] == "a fennec girl BREAK fox girl BREAK close-up"
+    assert _caption([{"preset": "wan", "flakes": chain, "image": "fennec.png"}]) == [
+        f"clip:text_encoders/qwen3vl_8b.safetensors | {data['pos_text']}"]
+
+
+def test_caption_loads_each_model_once_and_keeps_job_order(caption_env):
+    captions = _caption([
+        {"preset": "wan", "flakes": [], "image": "a.png"},
+        {"preset": "mh3", "flakes": [json.dumps([FOX])], "image": "b.png"},
+        {"preset": "wan_too", "flakes": [], "image": "c.png"},
+    ])
+    assert caption_env == [("text_encoders/qwen3vl_8b.safetensors", "stable_diffusion"),
+                           ("text_encoders/qwen3vl_4b.safetensors", "stable_diffusion")]
+    assert captions == ["clip:text_encoders/qwen3vl_8b.safetensors | a fennec girl",
+                        "clip:text_encoders/qwen3vl_4b.safetensors | a fennec girl BREAK fox girl, nine tails",
+                        "clip:text_encoders/qwen3vl_8b.safetensors | tail wag"]
+    calls = _call("TextGenerate")
+    assert [c[2]["image"] for c in calls] == ["loaded:a.png", "loaded:c.png", "loaded:b.png"]
+    assert calls[2][2]["system_prompt"] == "Be brief."
+    assert calls[0][2]["system_prompt"].startswith("You write the video prompt for Wan 2.2")
+    assert all(c[2]["thinking"] is False and c[1][3]["sampling_mode"] == "on" for c in calls)
+
+
+def test_caption_without_caption_model_is_a_clear_error(caption_env):
+    with pytest.raises(ValueError, match="'none' has no Caption model"):
+        _caption([{"preset": "wan", "flakes": [], "image": "a.png"}, {"preset": "none", "flakes": [], "image": "b.png"}])
+    assert caption_env == []
+
+
+def test_caption_job_without_image_is_a_clear_error(caption_env):
+    with pytest.raises(ValueError, match="job 1 .* no start image"):
+        _caption([{"preset": "wan", "flakes": []}])
+
+
+def test_empty_caption_is_a_clear_error(caption_env, monkeypatch):
+    monkeypatch.setitem(nodes.NODE_CLASS_MAPPINGS, "TextGenerate",
+                        types.SimpleNamespace(execute=lambda *a, **kw: _Out("  ", "")))
+    with pytest.raises(ValueError, match="empty caption"):
+        _caption([{"preset": "wan", "flakes": [], "image": "a.png"}])

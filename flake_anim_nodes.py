@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import random
 
 import comfy.model_management
 import folder_paths
@@ -12,7 +13,7 @@ import nodes
 from comfy.cli_args import args
 from comfy_api.latest import io
 
-from . import flake_families, flake_io
+from . import flake_caption, flake_families, flake_io
 from .flake_compose import _load_cn_image, _load_lora
 from .flake_io import _resolve_model_name
 from .full_flake_node import (_apply_attention, _apply_preset_overrides, _attention_options, _build_filename_prefix,
@@ -226,6 +227,63 @@ class FlakeAnimCombo(FlakeAnimStack):
     pass
 
 
+class FlakeAnimCaption:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "jobs_json": ("STRING", {
+                    "multiline": True,
+                    "default": "[]",
+                    "tooltip": 'JSON list of {"preset", "flakes": [flakes_json per animate Stack/Combo in chain order], "image"}.',
+                }),
+            },
+        }
+
+    RETURN_TYPES = ()
+    FUNCTION = "execute"
+    CATEGORY = "flakes"
+    DESCRIPTION = (
+        "Auto-captions Flake Animate start images with each preset's caption model. Queued by Flake "
+        "Animate's queue before the videos; not meant to be placed by hand."
+    )
+    OUTPUT_NODE = True
+
+    @classmethod
+    def IS_CHANGED(cls, jobs_json):
+        # Fresh captions every run.
+        return float("nan")
+
+    def execute(self, jobs_json: str):
+        jobs = []
+        for i, job in enumerate(json.loads(jobs_json)):
+            p = flake_io.load_anim_preset(job["preset"])
+            if not p.caption_model:
+                raise ValueError(f"Animate preset '{p.name}' has no Caption model — set one in the preset editor to auto-caption.")
+            if not job.get("image"):
+                raise ValueError(f"Flake Animate Caption: job {i + 1} (preset '{p.name}') has no start image.")
+            pos_text, neg_text, parts = p.positive.strip(), p.negative.strip(), None
+            for flakes_json in job["flakes"]:
+                pos_text, neg_text, parts = _join_prompts(pos_text, neg_text, _resolve_flakes(flakes_json), parts)
+            jobs.append((_resolve_model_name("text_encoders", p.caption_model), p, pos_text, job["image"]))
+
+        m = nodes.NODE_CLASS_MAPPINGS
+        captions = [""] * len(jobs)
+        for model_file in dict.fromkeys(job[0] for job in jobs):
+            clip = m["CLIPLoader"]().load_clip(model_file, "stable_diffusion")[0]
+            for i, (file, p, pos_text, image) in enumerate(jobs):
+                if file != model_file:
+                    continue
+                sampling = {"sampling_mode": "on", "temperature": 0.7, "top_k": 64, "top_p": 0.95, "min_p": 0.05,
+                            "repetition_penalty": 1.05, "seed": random.randint(0, 0xffffffffffffffff)}
+                text = m["TextGenerate"].execute(clip, pos_text, 1536, sampling, image=_load_cn_image(image), thinking=False,
+                                                 system_prompt=flake_caption.instruction_for(p)).result[0].strip()
+                if not text:
+                    raise ValueError(f"Flake Animate Caption: '{model_file}' returned an empty caption for job {i + 1} (preset '{p.name}').")
+                captions[i] = text
+        return {"ui": {"flake_captions": captions}}
+
+
 # MiniMax H3 renders at a fixed 24 fps (FPS in comfy_extras/nodes_minimax_h3.py).
 _MH3_FPS = 24
 
@@ -302,6 +360,8 @@ class FlakeGenerateAnimation:
                     "tooltip": "GB of VRAM kept free while sampling and decoding, on top of ComfyUI's reserve."}),
                 "attention": (_attention_options(), {
                     "default": "default", "tooltip": "Attention backend for the diffusion model(s); default is the one ComfyUI was launched with."}),
+                "caption": ("STRING", {
+                    "default": "", "multiline": False, "tooltip": "Auto-caption set by the queue; replaces the positive prompt when not empty."}),
             },
             "hidden": {
                 "prompt": "PROMPT",
@@ -316,7 +376,7 @@ class FlakeGenerateAnimation:
     OUTPUT_NODE = True
 
     def execute(self, flake_anim_data, seed, upscale=False, upscale_model="", interpolate=False, interpolation_model="",
-                use_headroom=False, headroom=0.0, attention="default", prompt=None, extra_pnginfo=None):
+                use_headroom=False, headroom=0.0, attention="default", caption="", prompt=None, extra_pnginfo=None):
         data = flake_anim_data
         if data["image"] is None:
             raise ValueError("Flake Generate Animation has no start image — add one to a Flake Animate Stack/Combo grid item (its bottom-left + button).")
@@ -329,6 +389,8 @@ class FlakeGenerateAnimation:
         length, fps = _timing(family, preset)
         sample = _sample_wan22 if family == "wan22" else _sample_mh3
         data = {**data, "models": {key: _apply_attention(model, attention) for key, model in data["models"].items()}}
+        if caption:
+            data["pos_text"] = caption
 
         reserved = comfy.model_management.EXTRA_RESERVED_VRAM
         comfy.model_management.EXTRA_RESERVED_VRAM = reserved + (int(headroom * 1024 ** 3) if use_headroom else 0)
@@ -355,4 +417,7 @@ class FlakeGenerateAnimation:
             for v in saved:
                 path = os.path.join(folder_paths.get_output_directory(), v["subfolder"], v["filename"])
                 flake_io.write_metadata_sidecar(path, prompt, extra_pnginfo)
-        return {"ui": {"flake_videos": saved, "seed": [seed]}}
+        ui = {"flake_videos": saved, "seed": [seed]}
+        if caption:
+            ui["flake_caption"] = [caption]
+        return {"ui": ui}
