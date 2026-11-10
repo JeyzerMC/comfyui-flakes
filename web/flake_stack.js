@@ -227,6 +227,7 @@ app.registerExtension({
             nodeType.prototype.onNodeCreated = function () {
                 const r = origOnNodeCreated?.apply(this, arguments);
                 setupFlakeGenerateWidget(this, { video });
+                removeHiddenInputs(this, ["caption"]);
                 if (!this._configured) {
                     setDefaultSize(this, 300);
                 }
@@ -237,6 +238,7 @@ app.registerExtension({
             nodeType.prototype.onConfigure = function () {
                 const r = origOnConfigure?.apply(this, arguments);
                 this._configured = true;
+                removeHiddenInputs(this, ["caption"]);
                 return r;
             };
         }

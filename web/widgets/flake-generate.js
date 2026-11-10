@@ -41,6 +41,8 @@ export function setupFlakeGenerateWidget(node, { video = false } = {}) {
     }
     // Defer once so all native widgets exist before first sync.
     setTimeout(syncOptionalWidgets, 0);
+    // The queue sets each job's auto-caption here (#484).
+    if (video) setWidgetHidden(findWidget("caption"), true);
 
     const container = document.createElement("div");
     css(container, "display:flex;flex-direction:column;gap:4px;padding:4px 6px;font-size:12px;color:#ddd;");
@@ -72,7 +74,7 @@ export function setupFlakeGenerateWidget(node, { video = false } = {}) {
     function renderBatchProgress() {
         const progress = getBatchProgress();
         if (progress?.total > 0) {
-            doneLabel.textContent = `[${progress.completed}/${progress.total}] done`;
+            doneLabel.textContent = progress.captioning ? "captioning…" : `[${progress.completed}/${progress.total}] done`;
             doneLabel.style.display = "block";
         } else {
             doneLabel.style.display = "none";

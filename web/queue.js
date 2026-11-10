@@ -1,7 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { collectChain, MODEL_COMBO_TYPES, STACK_TYPES, FLAKE_COMBO_TYPES } from "./widgets/generation-data.js";
 import { serializeModelOverrides, expandEntryVariants } from "./utils.js";
-import { fetchFlakeMeta, variantComboCount } from "./api.js";
+import { fetchFlakeMeta, cachedAutoCaption, variantComboCount } from "./api.js";
 
 // Full set of variant selections for a flake whose groups are `meta`
 // ({group: [choices]}) — the cartesian product, one {group: choice} per combo.
@@ -495,15 +495,7 @@ function orderedComboNodes() {
     const seen = new Set();
     for (const gen of app.graph.nodes) {
         if (!GENERATE_TYPES.includes(gen.type)) continue;
-        const fdInput = gen.inputs?.find(i => i.name === "flake_data" || i.name === "flake_anim_data");
-        if (fdInput?.link == null) continue;
-        const link = app.graph.links?.[fdInput.link];
-        if (!link) continue;
-        const startNode = app.graph.getNodeById(link.origin_id);
-        if (!startNode) continue;
-        let chain = [];
-        try { chain = collectChain(startNode); } catch { chain = []; }
-        for (const { node } of chain) {
+        for (const { node } of generateChain(gen)) {
             if (isCombo(node) && !seen.has(node.id)) { seen.add(node.id); ordered.push(node); }
         }
     }
@@ -513,6 +505,107 @@ function orderedComboNodes() {
     // Exclude node-level bypassed (mode 4) / muted (mode 2) combo nodes entirely,
     // so they never contribute presets or raise "no active presets" errors (#304).
     return ordered.filter((n) => n.mode !== 4 && n.mode !== 2);
+}
+
+// A Generate node's upstream chain, source -> sink ([] when unconnected).
+function generateChain(gen) {
+    const fdInput = gen.inputs?.find(i => i.name === "flake_data" || i.name === "flake_anim_data");
+    if (fdInput?.link == null) return [];
+    const link = app.graph.links?.[fdInput.link];
+    const startNode = link && app.graph.getNodeById(link.origin_id);
+    if (!startNode) return [];
+    try { return collectChain(startNode); } catch { return []; }
+}
+
+// Sets the combo / stack / preset widgets for one combination. Values are
+// restored from the saved originals once queueing is done.
+function applyCombination(combination) {
+    for (const item of combination) {
+        if (item.type === "combo") {
+            const w = item.node.widgets?.find(w => w.name === "flakes_json");
+            if (w) w.value = JSON.stringify([item.value]);
+        } else if (item.type === "stack_variant") {
+            // Set just this stack flake's variant for the combination;
+            // other stack flakes (and other all-variants indices) are left
+            // to their own items (#343).
+            const w = item.node.widgets?.find(w => w.name === "flakes_json");
+            if (w) {
+                let arr; try { arr = JSON.parse(w.value || "[]"); } catch { arr = []; }
+                if (arr[item.flakeIndex]) {
+                    arr[item.flakeIndex] = { ...arr[item.flakeIndex], variant: item.value };
+                    w.value = JSON.stringify(arr);
+                }
+            }
+        } else if (item.type === "stack_image") {
+            // This job's input image goes on its item only; the previous
+            // job's is cleared (#441).
+            const w = item.node.widgets?.find(w => w.name === "flakes_json");
+            if (w) {
+                let arr; try { arr = JSON.parse(w.value || "[]"); } catch { arr = []; }
+                arr.forEach((e, i) => { e.image = i === item.flakeIndex ? item.value : undefined; });
+                w.value = JSON.stringify(arr);
+            }
+        } else {
+            const w = item.node.widgets?.find(w => w.name === "preset");
+            if (w) w.value = item.value;
+            // Per-instance preset overrides for this combination (#279).
+            const ow = item.node.widgets?.find(w => w.name === "overrides_json");
+            if (ow) {
+                const ovr = (item.node.properties?._combo_overrides || [])[item.index] || {};
+                ow.value = serializeModelOverrides(ovr);
+            }
+        }
+    }
+}
+
+// FlakeAnimCaption job ({ preset, flakes, image }) for a Generate Animation
+// node's chain as currently set, or null when no active flake directly in it
+// has auto_caption (#484). Bypassed / muted chain nodes are skipped like the
+// backend passes them through; the last start image in the chain wins.
+async function captionJob(gen) {
+    let preset = null, image = null, needed = false;
+    const flakes = [];
+    for (const { node } of generateChain(gen)) {
+        if (node.mode === 2 || node.mode === 4) continue;
+        if (!STACK_TYPES.includes(node.type) && !FLAKE_COMBO_TYPES.includes(node.type)) {
+            preset = node.widgets?.find(w => w.name === "preset")?.value ?? null;
+            continue;
+        }
+        flakes.push(node.widgets?.find(w => w.name === "flakes_json")?.value || "[]");
+        for (const e of stackEntries(node)) {
+            if (!e || e.bypassed) continue;
+            if (e.image) image = e.image;
+            if (e.inline || !e.name) continue;
+            await fetchFlakeMeta(e.name);
+            if (cachedAutoCaption(e.name)) needed = true;
+        }
+    }
+    return needed ? { preset, flakes, image } : null;
+}
+
+// Queues one FlakeAnimCaption prompt and resolves with its captions (parallel
+// to `jobs`), or null when it errors or is interrupted. Events that arrive
+// before the REST response gives the prompt_id are replayed after it.
+async function runCaptionPrompt(comfyApi, jobs) {
+    const types = ["executed", "execution_error", "execution_interrupted"];
+    let pid = null, finish;
+    const early = [];
+    const result = new Promise(resolve => { finish = resolve; });
+    const onEvent = (e) => {
+        if (pid === null) { early.push(e); return; }
+        if (getPromptIdFromEvent(e) !== pid) return;
+        if (e.type !== "executed") finish(null);
+        else if (Array.isArray(e.detail.output?.flake_captions)) finish(e.detail.output.flake_captions);
+    };
+    for (const t of types) comfyApi.addEventListener(t, onEvent);
+    try {
+        const output = { flake_caption: { class_type: "FlakeAnimCaption", inputs: { jobs_json: JSON.stringify(jobs) } } };
+        pid = (await comfyApi.queuePrompt(-1, { output })).prompt_id;
+        early.splice(0).forEach(onEvent);
+        return await result;
+    } finally {
+        for (const t of types) comfyApi.removeEventListener(t, onEvent);
+    }
 }
 
 app.queuePrompt = async function(number, batchCount = 1) {
@@ -633,12 +726,12 @@ app.queuePrompt = async function(number, batchCount = 1) {
     }
 
     const flakeGenerateNodes = app.graph.nodes.filter(n => GENERATE_TYPES.includes(n.type));
-
-    // Clean up any previous batch tracking
-    if (_batchCleanup) {
-        _batchCleanup();
-        _batchCleanup = null;
-    }
+    const restoreWidgets = () => {
+        for (const orig of nodeOriginals.values()) {
+            if (orig.widget) orig.widget.value = orig.value;
+            if (orig.overrideWidget) orig.overrideWidget.value = orig.overrideValue;
+        }
+    };
 
     // The UI batch count multiplies the combinations: each combination is run
     // `runsPerCombo` times in a row before moving to the next (#348). The seed
@@ -646,16 +739,61 @@ app.queuePrompt = async function(number, batchCount = 1) {
     const runsPerCombo = Math.max(1, batchCount | 0);
     const totalJobs = combinations.length * runsPerCombo;
 
+    // Auto-caption pre-pass (#484): per combination, the caption job of each
+    // active Generate Animation node (null when its chain needs none). Every
+    // queued video gets its own caption, so repeats are listed again.
+    const animNodes = flakeGenerateNodes.filter(n => n.type === "FlakeGenerateAnimation" && n.mode !== 2 && n.mode !== 4);
+    const captionJobs = [];
+    try {
+        for (const combination of combinations) {
+            applyCombination(combination);
+            captionJobs.push(await Promise.all(animNodes.map(captionJob)));
+        }
+    } finally {
+        restoreWidgets();
+    }
+    const jobs = captionJobs.flatMap(js => Array(runsPerCombo).fill(js.filter(Boolean)).flat());
+    for (const n of animNodes) {
+        const w = n.widgets?.find(w => w.name === "caption");
+        nodeOriginals.set(n.id, { node: n, widget: w, value: "" });
+    }
+
+    // Clean up any previous batch tracking
+    if (_batchCleanup) {
+        _batchCleanup();
+        _batchCleanup = null;
+    }
+
     // Fresh state for this workflow: the "[i/N] done" label restarts at "[0/N]"
     // (#227) and the previous batch's results are dropped.
-    const state = { generating: {}, images: {}, completed: 0, total: totalJobs };
-    _batchStates.set(activeWorkflow(), state);
+    const workflow = activeWorkflow();
+    const state = { generating: {}, images: {}, completed: 0, total: totalJobs, captioning: jobs.length > 0 };
+    _batchStates.set(workflow, state);
     for (const n of flakeGenerateNodes) {
         n.properties._images_by_combo = {};
         n.properties._images_by_combo_ad = {};
         n.properties._adetailer_ab = false;
     }
     renderResults();
+
+    let captions = null, captionIdx = 0;
+    if (jobs.length) {
+        try {
+            captions = await runCaptionPrompt(_resolveComfyApi(), jobs);
+        } catch (e) {
+            console.error("[flakes] caption job failed", e);
+        }
+        state.captioning = false;
+        // The videos are queued from the active graph, so a tab switch while
+        // captioning would queue the wrong workflow.
+        if (!captions || activeWorkflow() !== workflow) {
+            if (_batchStates.get(workflow) === state) _batchStates.delete(workflow);
+            renderResults();
+            window.alert(captions ? "The workflow tab changed while captioning; no videos were queued."
+                : "Auto-captioning failed or was cancelled; no videos were queued.");
+            return;
+        }
+    }
 
     const comboKeys = []; // parallel to promptIds; comboKeys[idx] = key for promptIds[idx]
     const tracker = setupBatchTracking(state, combinations, comboKeys);
@@ -666,42 +804,7 @@ app.queuePrompt = async function(number, batchCount = 1) {
     try {
         for (let comboIdx = 0; comboIdx < combinations.length; comboIdx++) {
             const combination = combinations[comboIdx];
-            for (const item of combination) {
-                if (item.type === "combo") {
-                    const w = item.node.widgets?.find(w => w.name === "flakes_json");
-                    if (w) w.value = JSON.stringify([item.value]);
-                } else if (item.type === "stack_variant") {
-                    // Set just this stack flake's variant for the combination;
-                    // other stack flakes (and other all-variants indices) are left
-                    // to their own items. Restored from nodeOriginals after (#343).
-                    const w = item.node.widgets?.find(w => w.name === "flakes_json");
-                    if (w) {
-                        let arr; try { arr = JSON.parse(w.value || "[]"); } catch { arr = []; }
-                        if (arr[item.flakeIndex]) {
-                            arr[item.flakeIndex] = { ...arr[item.flakeIndex], variant: item.value };
-                            w.value = JSON.stringify(arr);
-                        }
-                    }
-                } else if (item.type === "stack_image") {
-                    // This job's input image goes on its item only; the previous
-                    // job's is cleared (#441).
-                    const w = item.node.widgets?.find(w => w.name === "flakes_json");
-                    if (w) {
-                        let arr; try { arr = JSON.parse(w.value || "[]"); } catch { arr = []; }
-                        arr.forEach((e, i) => { e.image = i === item.flakeIndex ? item.value : undefined; });
-                        w.value = JSON.stringify(arr);
-                    }
-                } else {
-                    const w = item.node.widgets?.find(w => w.name === "preset");
-                    if (w) w.value = item.value;
-                    // Per-instance preset overrides for this combination (#279).
-                    const ow = item.node.widgets?.find(w => w.name === "overrides_json");
-                    if (ow) {
-                        const ovr = (item.node.properties?._combo_overrides || [])[item.index] || {};
-                        ow.value = serializeModelOverrides(ovr);
-                    }
-                }
-            }
+            applyCombination(combination);
             const comboKey = combination
                 .map(it => [it.node.id, it.vkey])
                 .sort((a, b) => a[0] - b[0])
@@ -713,6 +816,13 @@ app.queuePrompt = async function(number, batchCount = 1) {
             // each captured prompt_id. app.queuePrompt in modern frontends returns
             // void; the prompt_id is captured inside the patch instead.
             for (let b = 0; b < runsPerCombo; b++) {
+                if (captions) {
+                    animNodes.forEach((n, i) => {
+                        const w = n.widgets?.find(w => w.name === "caption");
+                        const caption = captionJobs[comboIdx][i] ? captions[captionIdx++] : "";
+                        if (w) w.value = caption;
+                    });
+                }
                 if (tracker) { _currentBatchComboKey = comboKey; _currentComboIndex = comboIdx; }
                 try {
                     await _originalQueuePrompt.call(this, number, 1);
@@ -722,9 +832,6 @@ app.queuePrompt = async function(number, batchCount = 1) {
             }
         }
     } finally {
-        for (const orig of nodeOriginals.values()) {
-            if (orig.widget) orig.widget.value = orig.value;
-            if (orig.overrideWidget) orig.overrideWidget.value = orig.overrideValue;
-        }
+        restoreWidgets();
     }
 };
