@@ -216,7 +216,7 @@ export function setupFlakeGenerateWidget(node, { video = false } = {}) {
         const r = origOnExecuted?.apply(this, arguments);
         const files = video ? output?.flake_videos : output?.flake_images;
         if (files && files.length > 0) {
-            const img = files[0];
+            const img = output.flake_caption?.[0] ? { ...files[0], caption: output.flake_caption[0] } : files[0];
             showImage(img);
             node.properties._last_image = img;
             // Store ADetailer A/B outputs when present (#328).

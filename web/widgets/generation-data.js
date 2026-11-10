@@ -831,12 +831,15 @@ export function openGenerationDataOverlay(model, getImages, opts = {}) {
         css(compositeLabel, "font-size:11px;color:#888;text-align:center;");
         const compositeDimensions = document.createElement("div");
         css(compositeDimensions, "font-size:10px;color:#666;text-align:center;");
+        const captionBox = document.createElement("div");
+        css(captionBox, "display:none;max-height:90px;overflow:auto;font-size:12px;color:#ddd;white-space:pre-wrap;word-break:break-word;user-select:text;");
         const adToggleWrap = document.createElement("div");
         css(adToggleWrap, "display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;color:#ddd;");
         // Name + dimensions above the preview image (#349).
         compositeWrap.appendChild(compositeLabel);
         compositeWrap.appendChild(compositeDimensions);
         compositeWrap.appendChild(imageBox);
+        compositeWrap.appendChild(captionBox);
         compositeWrap.appendChild(adToggleWrap);
         right.appendChild(compositeWrap);
 
@@ -935,6 +938,8 @@ export function openGenerationDataOverlay(model, getImages, opts = {}) {
             shownPreview = selectedPreview();
             const generated = shownPreview ? null : selectedResult();
             currentGenerated = generated;
+            captionBox.textContent = generated?.caption || "";
+            captionBox.style.display = generated?.caption ? "block" : "none";
             const playing = video && !!generated;
             compositeImg.style.display = playing ? "none" : "block";
             compositeVideo.style.display = playing ? "block" : "none";
@@ -1061,12 +1066,15 @@ export function openGenerationDataOverlay(model, getImages, opts = {}) {
         css(compositeLabel, "font-size:11px;color:#888;text-align:center;");
         const compositeDimensions = document.createElement("div");
         css(compositeDimensions, "font-size:10px;color:#666;text-align:center;");
+        const captionBox = document.createElement("div");
+        css(captionBox, "display:none;max-height:90px;overflow:auto;font-size:12px;color:#ddd;white-space:pre-wrap;word-break:break-word;user-select:text;");
         const adToggleWrap = document.createElement("div");
         css(adToggleWrap, "display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;color:#ddd;");
         // Name + dimensions above the preview image (#349).
         compositeWrap.appendChild(compositeLabel);
         compositeWrap.appendChild(compositeDimensions);
         compositeWrap.appendChild(imageBox);
+        compositeWrap.appendChild(captionBox);
         compositeWrap.appendChild(adToggleWrap);
         singleWrap.appendChild(compositeWrap);
 
@@ -1201,6 +1209,8 @@ export function openGenerationDataOverlay(model, getImages, opts = {}) {
             shownPreview = selectedPreview();
             const generated = shownPreview ? null : selectedResult();
             currentGenerated = generated;
+            captionBox.textContent = generated?.caption || "";
+            captionBox.style.display = generated?.caption ? "block" : "none";
             const playing = video && !!generated;
             compositeImg.style.display = playing ? "none" : "block";
             compositeVideo.style.display = playing ? "block" : "none";

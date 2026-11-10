@@ -410,9 +410,11 @@ function setupBatchTracking(state, combinations, comboKeys) {
         const images = output?.flake_images || output?.flake_videos;
         if (idx < 0 || !Array.isArray(images) || images.length === 0) return;
         const comboKey = comboKeys[idx] ?? "";
+        const caption = output.flake_caption?.[0];
+        const image = caption ? { ...images[0], caption } : images[0];
         const entry = state.images[nodeId] || (state.images[nodeId] = { combo: {}, ad: {}, ab: false, last: null, lastKey: null });
-        entry.combo[comboKey] = images[0];
-        entry.last = images[0];
+        entry.combo[comboKey] = image;
+        entry.last = image;
         entry.lastKey = comboKey;
         const adImages = output.flake_images_ad;
         if (Array.isArray(output.adetailer_ab) && output.adetailer_ab.length > 0 && Array.isArray(adImages) && adImages.length > 0) {

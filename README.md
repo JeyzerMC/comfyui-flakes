@@ -336,6 +336,7 @@ Flake Generate Animation:
   selected is an error.
 - **attention** picks the attention backend for the diffusion model(s) (both
   Wan 2.2 models), like core Model Attention Backend; see Flake Generate.
+- The Generation Data overlay shows a job's auto-caption under its video.
 
 ---
 
