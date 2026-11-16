@@ -913,12 +913,18 @@ export function makeComfyNumberInput(value, placeholder, step = 1) {
     return el;
 }
 
+// Rounds to the step's decimals so stepping 0.4 down by 0.05 gives 0.15, not
+// 0.15000000000000002.
+function roundToStep(v, step) {
+    return Number(v.toFixed((String(step).split(".")[1] || "").length));
+}
+
 export function makeComfySlider(value, min, max, step) {
     const row = document.createElement("div");
     css(row, "display:flex;align-items:center;gap:0;background:#1a1a1a;border:1px solid #333;border-radius:6px;overflow:hidden;");
 
     let current = parseFloat(value) || 0;
-    const clamp = (v) => Math.min(max, Math.max(min, v));
+    const clamp = (v) => roundToStep(Math.min(max, Math.max(min, v)), step);
     const format = (v) => Number.isInteger(step) ? String(v) : v.toFixed(step < 0.1 ? 2 : 1);
     current = clamp(current);
 
@@ -1029,7 +1035,7 @@ export function makeComfyValueSlider(value, min, max, step, onChange) {
     css(row, "display:flex;align-items:center;background:#1a1a1a;border:1px solid #333;border-radius:6px;overflow:hidden;height:32px;cursor:ew-resize;");
 
     let current = parseFloat(value) || 0;
-    const clamp = (v) => Math.min(max, Math.max(min, v));
+    const clamp = (v) => roundToStep(Math.min(max, Math.max(min, v)), step);
     const format = (v) => Number.isInteger(step) ? String(v) : v.toFixed(step < 0.1 ? 2 : 1);
     current = clamp(current);
 
@@ -1047,7 +1053,7 @@ export function makeComfyValueSlider(value, min, max, step, onChange) {
         e.stopPropagation();
         const input = document.createElement("input");
         input.type = "number";
-        input.value = String(current);
+        input.value = format(current);
         input.step = String(step);
         css(input, "flex:1;text-align:center;font-size:13px;color:#ddd;background:transparent;border:none;outline:none;height:32px;");
         valSpan.replaceWith(input);
@@ -1103,6 +1109,7 @@ export function makeComfyValueSlider(value, min, max, step, onChange) {
         if (!dragging) return;
         dragging = false;
         row.style.cursor = "ew-resize";
+        if (current !== startVal && onChange) onChange(current);
     });
 
     row.appendChild(valSpan);
@@ -1116,7 +1123,7 @@ export function makeSmallValueSlider(value, min, max, step, onChange) {
     css(row, "display:flex;align-items:center;background:#1a1a1a;border:1px solid #333;border-radius:4px;overflow:hidden;height:22px;cursor:ew-resize;");
 
     let current = parseFloat(value) || 0;
-    const clamp = (v) => Math.min(max, Math.max(min, v));
+    const clamp = (v) => roundToStep(Math.min(max, Math.max(min, v)), step);
     const format = (v) => Number.isInteger(step) ? String(v) : v.toFixed(step < 0.1 ? 2 : 1);
     current = clamp(current);
 
@@ -1134,7 +1141,7 @@ export function makeSmallValueSlider(value, min, max, step, onChange) {
         e.stopPropagation();
         const input = document.createElement("input");
         input.type = "number";
-        input.value = String(current);
+        input.value = format(current);
         input.step = String(step);
         css(input, "flex:1;text-align:center;font-size:10px;color:#ddd;background:transparent;border:none;outline:none;height:22px;");
         valSpan.replaceWith(input);
@@ -1190,6 +1197,7 @@ export function makeSmallValueSlider(value, min, max, step, onChange) {
         if (!dragging) return;
         dragging = false;
         row.style.cursor = "ew-resize";
+        if (current !== startVal && onChange) onChange(current);
     });
 
     row.appendChild(valSpan);
