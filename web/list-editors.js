@@ -2,7 +2,7 @@ import {
     css, makeSmallButton, makeComfyInput, makeComfyDropdown, makeSearchableDropdown, makeTextarea, attachAutoGrow, makeHoverRemoveWrapper,
     makeComfyNumberInput, makeComfyValueSlider, makeLabel, familyFolder, variantDefaultsOf, variantDropdownOptions,
 } from "./utils.js";
-import { fetchLoras, fetchLoraNames, fetchOptionNames, fetchFlake } from "./api.js";
+import { fetchLoras, fetchLoraNames, fetchOptionNames, fetchFlake, getCoverUrl, THUMB } from "./api.js";
 import { openFileBrowser, openFileLoadPicker } from "./pickers.js";
 
 // LoRA and flake-link list editors shared by the flake and model preset editors.
@@ -419,7 +419,8 @@ export function normalizeLinks(data) {
     }));
 }
 
-export function renderOneLinkOverrides(link, box) {
+// `title` shows the linked flake's yaml name once it loads.
+function renderOneLinkOverrides(link, box, title) {
     box.replaceChildren();
     if (!link.target) return;
     (async () => {
@@ -433,6 +434,7 @@ export function renderOneLinkOverrides(link, box) {
             box.appendChild(err);
             return;
         }
+        if (linkedData.name) title.textContent = linkedData.name;
         const variants = linkedData.variants || linkedData.options || {};
         if (Object.keys(variants).length > 0) {
             const vLabel = document.createElement("div");
@@ -543,47 +545,53 @@ export function renderOneLinkOverrides(link, box) {
     })();
 }
 
-// Flake link cards (#234): each target is picked with `pickTarget` and can
-// override the target's variant choices and LoRA strengths.
+// One flake link card (#234): the linked flake's cover and name, Change
+// (via `pickTarget`) and remove, then overrides of the target's variant choices
+// and LoRA strengths, and its schedule. `rerender` redraws the owning list.
+export function makeLinkCard(link, pickTarget, onRemove, rerender) {
+    const card = document.createElement("div");
+    css(card, "background:#252525;padding:8px;border-radius:6px;border:1px solid #333;display:flex;flex-direction:column;gap:6px;");
+    const header = document.createElement("div");
+    css(header, "display:flex;gap:8px;align-items:center;");
+    header.appendChild(makeScheduleHandle(link, rerender));
+    const cover = document.createElement("div");
+    css(cover, `flex:0 0 40px;height:40px;border-radius:4px;background:#2a2a2a url("${getCoverUrl(link.target, THUMB)}") center/cover no-repeat;`);
+    header.appendChild(cover);
+    // The file stem until the yaml `name` loads; stems often differ from it.
+    const title = document.createElement("span");
+    title.textContent = link.target ? link.target.split("/").pop() : "(no target)";
+    title.title = link.target || "";
+    css(title, "flex:1;font-size:12px;font-weight:500;color:#cdd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;");
+    header.appendChild(title);
+    const changeBtn = makeSmallButton("Change");
+    changeBtn.addEventListener("click", async () => {
+        const picked = await pickTarget();
+        if (picked && picked !== link.target) {
+            link.target = picked;
+            link.variant = {};
+            link.lora_strengths = [];
+            link.variant_loras = {};
+            rerender();
+        }
+    });
+    header.appendChild(changeBtn);
+    const removeBtn = makeSmallButton("✕");
+    removeBtn.addEventListener("click", onRemove);
+    header.appendChild(removeBtn);
+    card.appendChild(header);
+    const ovrBox = document.createElement("div");
+    css(ovrBox, "display:flex;flex-direction:column;gap:6px;");
+    card.appendChild(ovrBox);
+    renderOneLinkOverrides(link, ovrBox, title);
+    if (link.schedule) card.appendChild(makeSchedulePanel(link));
+    return card;
+}
+
 export function renderLinkList(box, links, pickTarget) {
     function renderLinks() {
         box.replaceChildren();
         links.forEach((link, li) => {
-            const card = document.createElement("div");
-            css(card, "background:#252525;padding:8px;border-radius:6px;border:1px solid #333;display:flex;flex-direction:column;gap:6px;");
-            const header = document.createElement("div");
-            css(header, "display:flex;gap:8px;align-items:center;");
-            header.appendChild(makeScheduleHandle(link, renderLinks));
-            const title = document.createElement("span");
-            title.textContent = link.target ? link.target.split("/").pop() : "(no target)";
-            title.title = link.target || "";
-            css(title, "flex:1;font-size:12px;font-weight:500;color:#cdd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;");
-            header.appendChild(title);
-            const changeBtn = makeSmallButton("Change");
-            changeBtn.addEventListener("click", async () => {
-                const picked = await pickTarget();
-                if (picked && picked !== link.target) {
-                    link.target = picked;
-                    link.variant = {};
-                    link.lora_strengths = [];
-                    link.variant_loras = {};
-                    renderLinks();
-                }
-            });
-            header.appendChild(changeBtn);
-            const removeBtn = makeSmallButton("✕");
-            removeBtn.addEventListener("click", () => {
-                links.splice(li, 1);
-                renderLinks();
-            });
-            header.appendChild(removeBtn);
-            card.appendChild(header);
-            const ovrBox = document.createElement("div");
-            css(ovrBox, "display:flex;flex-direction:column;gap:6px;");
-            card.appendChild(ovrBox);
-            renderOneLinkOverrides(link, ovrBox);
-            if (link.schedule) card.appendChild(makeSchedulePanel(link));
-            box.appendChild(card);
+            box.appendChild(makeLinkCard(link, pickTarget, () => { links.splice(li, 1); renderLinks(); }, renderLinks));
         });
         const addBtn = makeSmallButton("+ Add flake link");
         addBtn.addEventListener("click", async () => {

@@ -15,8 +15,8 @@ import {
 } from "./api.js";
 import { pickImage, makeImageDropTarget } from "./pickers.js";
 import {
-    openFieldMenu, makeScheduleHandle, makeSchedulePanel, pickFlakeTarget,
-    renderLoraList, serializeLoras, normalizeLinks, renderLinkList, renderOneLinkOverrides, serializeLinks,
+    openFieldMenu, pickFlakeTarget,
+    renderLoraList, serializeLoras, normalizeLinks, renderLinkList, makeLinkCard, serializeLinks,
     renderOptionList, serializeOptions, makeTogglerInput, renderPromptList, serializePrompts,
 } from "./list-editors.js";
 
@@ -1582,30 +1582,7 @@ if (!activeFields.includes("controlnets") && fieldState.controlnets._.length > 0
                                     const links = Array.isArray(co.flake_links) ? co.flake_links : [];
                                     if (links.length) sectionLabel("Variant Flake Links");
                                     links.forEach((link, li) => {
-                                        const card = document.createElement("div");
-                                        css(card, "background:#252525;padding:6px;border-radius:6px;border:1px solid #333;display:flex;flex-direction:column;gap:6px;");
-                                        const header = document.createElement("div");
-                                        css(header, "display:flex;gap:8px;align-items:center;");
-                                        header.appendChild(makeScheduleHandle(link, renderChoiceExtras));
-                                        const title = document.createElement("span");
-                                        title.textContent = link.target ? link.target.split("/").pop() : "(no target)";
-                                        title.title = link.target || "";
-                                        css(title, "flex:1;font-size:12px;color:#cdd;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;");
-                                        header.appendChild(title);
-                                        const chg = makeSmallButton("Change");
-                                        chg.addEventListener("click", async () => { const t = await pickFlakeTarget(currentFamily, name, kind); if (t) { link.target = t; link.variant = {}; link.lora_strengths = []; link.variant_loras = {}; renderChoiceExtras(); } });
-                                        header.appendChild(chg);
-                                        const rm = makeSmallButton("✕");
-                                        rm.addEventListener("click", () => { links.splice(li, 1); if (!links.length) delete co.flake_links; renderChoiceExtras(); });
-                                        header.appendChild(rm);
-                                        card.appendChild(header);
-                                        // Same variant dropdowns and LoRA sliders as the flake's own links (#420).
-                                        const ovr = document.createElement("div");
-                                        css(ovr, "display:flex;flex-direction:column;gap:6px;");
-                                        card.appendChild(ovr);
-                                        renderOneLinkOverrides(link, ovr);
-                                        if (link.schedule) card.appendChild(makeSchedulePanel(link));
-                                        extrasHost.appendChild(card);
+                                        extrasHost.appendChild(makeLinkCard(link, () => pickFlakeTarget(currentFamily, name, kind), () => { links.splice(li, 1); if (!links.length) delete co.flake_links; renderChoiceExtras(); }, renderChoiceExtras));
                                     });
                                     // ---- Options / Toggler (#464) ----
                                     if (Array.isArray(co.prompt_options)) {
