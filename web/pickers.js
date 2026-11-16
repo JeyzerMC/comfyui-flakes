@@ -111,7 +111,7 @@ function openNamePicker({ title, kind, drivesKind = kind, noun, base, names, dir
         content.appendChild(searchRow);
 
         const grid = document.createElement("div");
-        css(grid, "display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;max-height:65vh;overflow:auto;align-content:start;");
+        css(grid, "display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;grid-auto-rows:max-content;max-height:65vh;overflow:auto;align-content:start;");
         content.appendChild(grid);
 
         const folder = familyFolder(family);
@@ -329,7 +329,7 @@ export function openVariantMultiPicker({ flakeName, group, choices, selected = [
         content.appendChild(topRow);
 
         const grid = document.createElement("div");
-        css(grid, "display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;max-height:65vh;overflow:auto;align-content:start;");
+        css(grid, "display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;grid-auto-rows:max-content;max-height:65vh;overflow:auto;align-content:start;");
         content.appendChild(grid);
 
         // Tiles show the choice image, or its initial when it has none.
@@ -430,7 +430,7 @@ export function openFileBrowser({ type, defaultPath = "", roots = [type] }) {
         content.appendChild(searchRow);
 
         const grid = document.createElement("div");
-        css(grid, "display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;max-height:65vh;overflow:auto;align-content:start;");
+        css(grid, "display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;grid-auto-rows:max-content;max-height:65vh;overflow:auto;align-content:start;");
         content.appendChild(grid);
 
         let currentPath = defaultPath;
