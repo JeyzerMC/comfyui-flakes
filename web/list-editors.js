@@ -545,54 +545,60 @@ function renderOneLinkOverrides(link, box, title) {
     })();
 }
 
-// One flake link card (#234): the linked flake's cover and name, Change
-// (via `pickTarget`) and remove, then overrides of the target's variant choices
-// and LoRA strengths, and its schedule. `rerender` redraws the owning list.
-export function makeLinkCard(link, pickTarget, onRemove, rerender) {
-    const card = document.createElement("div");
-    css(card, "background:#252525;padding:8px;border-radius:6px;border:1px solid #333;display:flex;flex-direction:column;gap:6px;");
-    const header = document.createElement("div");
-    css(header, "display:flex;gap:8px;align-items:center;");
-    header.appendChild(makeScheduleHandle(link, rerender));
-    const cover = document.createElement("div");
-    css(cover, `flex:0 0 40px;height:40px;border-radius:4px;background:#2a2a2a url("${getCoverUrl(link.target, THUMB)}") center/cover no-repeat;`);
-    header.appendChild(cover);
-    // The file stem until the yaml `name` loads; stems often differ from it.
-    const title = document.createElement("span");
-    title.textContent = link.target ? link.target.split("/").pop() : "(no target)";
-    title.title = link.target || "";
-    css(title, "flex:1;font-size:12px;font-weight:500;color:#cdd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;");
-    header.appendChild(title);
-    const changeBtn = makeSmallButton("Change");
-    changeBtn.addEventListener("click", async () => {
-        const picked = await pickTarget();
-        if (picked && picked !== link.target) {
-            link.target = picked;
-            link.variant = {};
-            link.lora_strengths = [];
-            link.variant_loras = {};
-            rerender();
-        }
+// Flake link cards (#234) appended to `host`: the linked flake's cover (sized
+// like a variant choice image) and name, Change (via `pickTarget`), remove and
+// drag to reorder, then overrides of the target's variant choices and LoRA
+// strengths, and its schedule. `rerender` redraws the owning list.
+export function renderLinkCards(host, links, pickTarget, rerender) {
+    const drag = { idx: null };
+    links.forEach((link, li) => {
+        const card = document.createElement("div");
+        css(card, "background:#252525;padding:8px;border-radius:6px;border:1px solid #333;display:flex;gap:8px;align-items:flex-start;");
+        const cover = document.createElement("div");
+        css(cover, `flex:0 0 160px;height:234px;border-radius:4px;border:1px solid #333;background:#1a1a1a url("${getCoverUrl(link.target, THUMB)}") center/cover no-repeat;`);
+        const body = document.createElement("div");
+        css(body, "flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;");
+        card.append(cover, body);
+        const header = document.createElement("div");
+        css(header, "display:flex;gap:8px;align-items:center;");
+        const handle = makeScheduleHandle(link, rerender);
+        makeReorderable(handle, card, links, li, host, drag, rerender);
+        header.appendChild(handle);
+        // The file stem until the yaml `name` loads; stems often differ from it.
+        const title = document.createElement("span");
+        title.textContent = link.target ? link.target.split("/").pop() : "(no target)";
+        title.title = link.target || "";
+        css(title, "flex:1;font-size:12px;font-weight:500;color:#cdd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;");
+        header.appendChild(title);
+        const changeBtn = makeSmallButton("Change");
+        changeBtn.addEventListener("click", async () => {
+            const picked = await pickTarget();
+            if (picked && picked !== link.target) {
+                link.target = picked;
+                link.variant = {};
+                link.lora_strengths = [];
+                link.variant_loras = {};
+                rerender();
+            }
+        });
+        header.appendChild(changeBtn);
+        const removeBtn = makeSmallButton("✕");
+        removeBtn.addEventListener("click", () => { links.splice(li, 1); rerender(); });
+        header.appendChild(removeBtn);
+        body.appendChild(header);
+        const ovrBox = document.createElement("div");
+        css(ovrBox, "display:flex;flex-direction:column;gap:6px;");
+        body.appendChild(ovrBox);
+        renderOneLinkOverrides(link, ovrBox, title);
+        if (link.schedule) body.appendChild(makeSchedulePanel(link));
+        host.appendChild(card);
     });
-    header.appendChild(changeBtn);
-    const removeBtn = makeSmallButton("✕");
-    removeBtn.addEventListener("click", onRemove);
-    header.appendChild(removeBtn);
-    card.appendChild(header);
-    const ovrBox = document.createElement("div");
-    css(ovrBox, "display:flex;flex-direction:column;gap:6px;");
-    card.appendChild(ovrBox);
-    renderOneLinkOverrides(link, ovrBox, title);
-    if (link.schedule) card.appendChild(makeSchedulePanel(link));
-    return card;
 }
 
 export function renderLinkList(box, links, pickTarget) {
     function renderLinks() {
         box.replaceChildren();
-        links.forEach((link, li) => {
-            box.appendChild(makeLinkCard(link, pickTarget, () => { links.splice(li, 1); renderLinks(); }, renderLinks));
-        });
+        renderLinkCards(box, links, pickTarget, renderLinks);
         const addBtn = makeSmallButton("+ Add flake link");
         addBtn.addEventListener("click", async () => {
             const picked = await pickTarget();
@@ -634,75 +640,80 @@ export function serializeLinks(links) {
     return outLinks;
 }
 
+// Drag `handle` to move `card` (items[i]) within `host` (#477). `drag` holds
+// the dragged index and is shared by the cards of one render. Only our own
+// drags stop propagating, so parent variant choice cards keep their reorder.
+function makeReorderable(handle, card, items, i, host, drag, rerender) {
+    const clearIndicators = () => {
+        for (const ind of host.querySelectorAll(":scope > .reorder-drop-indicator")) ind.remove();
+    };
+    handle.draggable = true;
+    handle.style.cursor = "grab";
+    handle.title = handle.title ? `Drag to reorder • click for ${handle.title.toLowerCase()}` : "Drag to reorder";
+    handle.addEventListener("dragstart", (e) => {
+        e.stopPropagation();
+        drag.idx = i;
+        card.style.opacity = "0.4";
+        e.dataTransfer.effectAllowed = "move";
+    });
+    handle.addEventListener("dragend", (e) => {
+        e.stopPropagation();
+        drag.idx = null;
+        card.style.opacity = "";
+        clearIndicators();
+    });
+    card.addEventListener("dragover", (e) => {
+        if (drag.idx === null) return;
+        e.stopPropagation();
+        if (drag.idx === i) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        clearIndicators();
+        const indicator = document.createElement("div");
+        indicator.className = "reorder-drop-indicator";
+        css(indicator, "height:2px;background:#2a6acf;border-radius:1px;margin:2px 0;");
+        const rect = card.getBoundingClientRect();
+        const above = (e.clientY - rect.top) < rect.height / 2;
+        host.insertBefore(indicator, above ? card : card.nextSibling);
+    });
+    card.addEventListener("dragleave", (e) => {
+        const rect = card.getBoundingClientRect();
+        if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) clearIndicators();
+    });
+    card.addEventListener("drop", (e) => {
+        if (drag.idx === null) return;
+        e.stopPropagation();
+        e.preventDefault();
+        clearIndicators();
+        const src = drag.idx;
+        drag.idx = null;
+        if (src === i) return;
+        const rect = card.getBoundingClientRect();
+        let dst = (e.clientY - rect.top) < rect.height / 2 ? i : i + 1;
+        if (src < dst) dst--;
+        if (dst === src) return;
+        items.splice(dst, 0, ...items.splice(src, 1));
+        rerender();
+    });
+}
+
 // Option rows (#464): the `prompt_options` of a flake or variant choice, each a
 // name, a positive prompt and whether it is on by default.
 export function renderOptionList(box, options) {
     const taCss = "background:#1a1a1a;color:#ddd;border:1px solid #333;padding:6px 8px;border-radius:6px;font-size:13px;width:100%;box-sizing:border-box;font-family:inherit;outline:none;";
 
-    const clearIndicators = () => {
-        for (const ind of box.querySelectorAll(".option-drop-indicator")) ind.remove();
-    };
-
     function renderOptions() {
         box.replaceChildren();
-        let dragIdx = null;
+        const drag = { idx: null };
         options.forEach((opt, i) => {
             const card = document.createElement("div");
             css(card, "background:#252525;padding:6px;border-radius:6px;border:1px solid #333;display:flex;flex-direction:column;gap:6px;");
             const header = document.createElement("div");
             css(header, "display:flex;gap:8px;align-items:center;");
-            // Drag to reorder (#477); only our own drags stop propagating so
-            // the parent choice cards keep their reorder.
             const dragHandle = document.createElement("span");
             dragHandle.textContent = "☰";
-            css(dragHandle, "cursor:grab;color:#666;font-size:12px;padding:0 4px;user-select:none;");
-            dragHandle.title = "Drag to reorder";
-            dragHandle.draggable = true;
-            dragHandle.addEventListener("dragstart", (e) => {
-                e.stopPropagation();
-                dragIdx = i;
-                card.style.opacity = "0.4";
-                e.dataTransfer.effectAllowed = "move";
-            });
-            dragHandle.addEventListener("dragend", (e) => {
-                e.stopPropagation();
-                dragIdx = null;
-                card.style.opacity = "";
-                clearIndicators();
-            });
-            card.addEventListener("dragover", (e) => {
-                if (dragIdx === null) return;
-                e.stopPropagation();
-                if (dragIdx === i) return;
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "move";
-                clearIndicators();
-                const indicator = document.createElement("div");
-                indicator.className = "option-drop-indicator";
-                css(indicator, "height:2px;background:#2a6acf;border-radius:1px;margin:2px 0;");
-                const rect = card.getBoundingClientRect();
-                const above = (e.clientY - rect.top) < rect.height / 2;
-                box.insertBefore(indicator, above ? card : card.nextSibling);
-            });
-            card.addEventListener("dragleave", (e) => {
-                const rect = card.getBoundingClientRect();
-                if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) clearIndicators();
-            });
-            card.addEventListener("drop", (e) => {
-                if (dragIdx === null) return;
-                e.stopPropagation();
-                e.preventDefault();
-                clearIndicators();
-                const src = dragIdx;
-                dragIdx = null;
-                if (src === i) return;
-                const rect = card.getBoundingClientRect();
-                let dst = (e.clientY - rect.top) < rect.height / 2 ? i : i + 1;
-                if (src < dst) dst--;
-                if (dst === src) return;
-                options.splice(dst, 0, ...options.splice(src, 1));
-                renderOptions();
-            });
+            css(dragHandle, "color:#666;font-size:12px;padding:0 4px;user-select:none;");
+            makeReorderable(dragHandle, card, options, i, box, drag, renderOptions);
             const nameInput = makeComfyInput(opt.name || "", "Name, e.g. decorations");
             nameInput.addEventListener("input", () => { opt.name = nameInput.value; });
             const onWrap = document.createElement("label");

@@ -16,7 +16,7 @@ import {
 import { pickImage, makeImageDropTarget } from "./pickers.js";
 import {
     openFieldMenu, pickFlakeTarget,
-    renderLoraList, serializeLoras, normalizeLinks, renderLinkList, makeLinkCard, serializeLinks,
+    renderLoraList, serializeLoras, normalizeLinks, renderLinkList, renderLinkCards, serializeLinks,
     renderOptionList, serializeOptions, makeTogglerInput, renderPromptList, serializePrompts,
 } from "./list-editors.js";
 
@@ -1581,9 +1581,7 @@ if (!activeFields.includes("controlnets") && fieldState.controlnets._.length > 0
                                     // ---- Flake Links ----
                                     const links = Array.isArray(co.flake_links) ? co.flake_links : [];
                                     if (links.length) sectionLabel("Variant Flake Links");
-                                    links.forEach((link, li) => {
-                                        extrasHost.appendChild(makeLinkCard(link, () => pickFlakeTarget(currentFamily, name, kind), () => { links.splice(li, 1); if (!links.length) delete co.flake_links; renderChoiceExtras(); }, renderChoiceExtras));
-                                    });
+                                    renderLinkCards(extrasHost, links, () => pickFlakeTarget(currentFamily, name, kind), renderChoiceExtras);
                                     // ---- Options / Toggler (#464) ----
                                     if (Array.isArray(co.prompt_options)) {
                                         sectionLabel("Variant Options");
