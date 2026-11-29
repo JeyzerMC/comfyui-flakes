@@ -263,6 +263,24 @@ def test_bundle_holds_flakes_and_preset_feeding_generate(monkeypatch):
         {"Characters/alice": {"outfit": {"red"}, "hair": {"long"}}, "Styles/ink": {"mood": {"calm"}}, "Places/beach": {"time": {"dusk", "noon"}}})
 
 
+def test_bundle_holds_temp_linked_flakes(monkeypatch):
+    stack = [{"name": "Characters/okabe", "temp_links": [{"name": "Characters/suzuha"}, {"name": "Characters/gone"}]}]
+    prompt, extra = _mod._used_only_metadata(*_chain(("FlakeCombo", stack)))
+    fio = _mod.flake_io
+    variants = {"outfit": {"lab": {"default": True}, "casual": {}}}
+
+    def load_flake(name):
+        if name == "Characters/gone":
+            raise FileNotFoundError(name)
+        return fio.Flake(name=name, variants=variants)
+    monkeypatch.setattr(fio, "load_flake", load_flake)
+    monkeypatch.setattr(fio, "load_preset", lambda name: types.SimpleNamespace(flake_links=[]))
+    monkeypatch.setattr(fio, "collect_bundle", lambda flakes, presets, used: (sorted(flakes), used))
+    assert _mod._flake_bundle(prompt, "99") == (
+        ["Characters/gone", "Characters/okabe", "Characters/suzuha"],
+        {"Characters/okabe": {"outfit": {"lab"}}, "Characters/suzuha": {"outfit": {"lab"}}})
+
+
 def test_entry_keeps_overrides_of_used_choices_only(monkeypatch):
     fio = _mod.flake_io
     variants = {"outfit": {"red": {"default": True}, "blue": {}}, "hat": {"cap": {}}}

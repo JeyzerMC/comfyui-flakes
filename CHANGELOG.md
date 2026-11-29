@@ -26,7 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the generation only when a placeholder names them (#489). Img Flake Combo /
   Stack items edit their temp links from a bottom-left button (#491).
   A Flake Stack item's options dropdown has an Activatable toggle; such items
-  show a dashed border and an "A" badge (#492).
+  show a dashed border and an "A" badge (#492). Saved images bundle
+  temp-linked flakes (#493).
 
 ## [0.2.0] - 2026-10-19
 

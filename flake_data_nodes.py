@@ -578,6 +578,8 @@ def _flake_bundle(prompt, node_id):
         cls = prompt[nid].get("class_type")
         if cls == "FlakeStack":
             entries = json.loads(inputs["flakes_json"])
+            # Temp links (#489) can be activated downstream, so they travel too.
+            entries += [{"name": t["name"]} for e in entries for t in e.get("temp_links") or []]
             flakes += [e["name"] for e in entries if not e.get("inline") and e.get("name")]
             for e in entries:
                 try:

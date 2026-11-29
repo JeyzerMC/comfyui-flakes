@@ -14,14 +14,18 @@ function flakeEntries(node) {
     return [widget, widget ? JSON.parse(widget.value || "[]") : []];
 }
 
+// An entry's flake and its temp links (#489).
+const entryFlakes = e => [e, ...(e.temp_links ?? [])];
+
 // Point the nodes' flakes and presets at their new names. A name staged from
 // an earlier bundle matches by its original name.
 function renameInNodes({ flakes, presets }) {
     const renamed = (map, name) => map[name] ?? map[name?.replace(LOCAL_PREFIX, "")] ?? name;
     for (const node of graphNodes()) {
         const [flakesWidget, entries] = flakeEntries(node);
-        if (entries.some(e => renamed(flakes, e.name) !== e.name)) {
-            for (const e of entries) e.name = renamed(flakes, e.name);
+        const refs = entries.flatMap(entryFlakes);
+        if (refs.some(e => renamed(flakes, e.name) !== e.name)) {
+            for (const e of refs) e.name = renamed(flakes, e.name);
             flakesWidget.value = JSON.stringify(entries);
             (node._flakes_render ?? node._combo_render)?.();
         }
@@ -41,7 +45,7 @@ function renameInNodes({ flakes, presets }) {
 
 function graphUsesLocal() {
     for (const node of graphNodes()) {
-        const names = [...flakeEntries(node)[1].map(e => e.name), node.widgets?.find(w => w.name === "preset")?.value, ...(node.properties?._combo_presets ?? [])];
+        const names = [...flakeEntries(node)[1].flatMap(entryFlakes).map(e => e.name), node.widgets?.find(w => w.name === "preset")?.value, ...(node.properties?._combo_presets ?? [])];
         if (names.some(n => LOCAL_PREFIX.test(n ?? ""))) return true;
     }
     return false;
