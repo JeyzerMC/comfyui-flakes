@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from datetime import datetime
 
 import folder_paths
@@ -324,6 +325,7 @@ def _load_preset_bundle(preset_name: str, model_family: str | None = None):
         "loras": lora_entries,
         "model_family": model_family,
         "prompt_parts": prompt_parts,
+        "triggers": [],
     }
     generation_data = (positive, negative, latent, width, height, pos_text, neg_text, filename_state)
     sampling_preset = (preset_data.steps, preset_data.cfg, preset_data.sampler, preset_data.scheduler, 1.0)
@@ -443,9 +445,20 @@ class FlakeModelPreset:
         return ((model_bundle, generation_data, sampling_preset),)
 
 
-def _resolve_flakes(flakes_json: str) -> list[flake_io.Flake]:
+_PLACEHOLDER_RE = re.compile(r"<([^<>#\s]+)#([1-9]\d*)>")
+
+
+def _resolve_with_triggers(flakes_json: str, triggers: list[dict]) -> tuple[list[flake_io.Flake], list[dict]]:
     """Resolve the active (non-bypassed) entries of a Flake Stack / Combo
-    ``flakes_json`` list, skipping malformed ones."""
+    ``flakes_json`` list, skipping malformed ones, and fill their
+    ``<category#n>`` placeholders with trigger tags (#489).
+
+    ``triggers`` (``[{"category", "tag", "entry", "active"}, ...]``, from the
+    chain state) are the upstream candidates; each entry of this node follows,
+    then its ``temp_links``. ``<char#2>`` is the second candidate of category
+    ``char``. A pending one (a temp link or an ``activatable`` entry) is
+    resolved when a placeholder names it and joins the returned flakes after
+    this node's own. Returns the flakes and the candidates for the chain state."""
     try:
         entries = json.loads(flakes_json) if flakes_json else []
     except json.JSONDecodeError as exc:
@@ -464,7 +477,53 @@ def _resolve_flakes(flakes_json: str) -> list[flake_io.Flake]:
         else:
             logging.warning("[FlakeStack] skipping entry %d (needs 'name' or 'inline')", i)
 
-    return [flake_io.resolve(e) for e in normalized if not e.get("bypassed")]
+    triggers = [dict(t) for t in triggers]
+    flakes = []
+    for entry in normalized:
+        if entry.get("bypassed"):
+            continue
+        if entry.get("activatable"):
+            trigger = flake_io.load_flake(entry["name"]).trigger
+        else:
+            flakes.append(flake_io.resolve(entry))
+            trigger = flakes[-1].trigger
+        if trigger:
+            triggers.append({"category": trigger[0], "tag": trigger[1], "entry": entry, "active": not entry.get("activatable")})
+        for link in entry.get("temp_links") or []:
+            try:
+                trigger = flake_io.load_flake(link["name"]).trigger
+            except FileNotFoundError:
+                logging.warning("[flakes] temp link not found: %s (host: %s)", link["name"], entry.get("name"))
+                continue
+            if trigger:
+                triggers.append({"category": trigger[0], "tag": trigger[1], "entry": link, "active": False})
+
+    missing = []
+
+    def _tag(m):
+        same = [t for t in triggers if t["category"] == m[1]]
+        if int(m[2]) > len(same):
+            missing.append(m[0])
+            return ""
+        t = same[int(m[2]) - 1]
+        if not t["active"]:
+            t["active"] = True
+            flakes.append(flake_io.resolve(t["entry"]))
+        return t["tag"]
+
+    def _fill(text):
+        n = len(missing)
+        text = _PLACEHOLDER_RE.sub(_tag, text)
+        return flake_io._join_prompt_text(p.strip() for p in text.split(",")) if len(missing) > n else text
+
+    # Activated flakes are appended while looping, so their placeholders fill too.
+    for f in flakes:
+        f.positive, f.negative = _fill(f.positive), _fill(f.negative)
+        for p in [*f.scheduled_prompts, *f.options.values()]:
+            p.positive, p.negative = _fill(p.positive), _fill(p.negative)
+    if missing:
+        logging.warning("[flakes] %s has no matching flake", ", ".join(dict.fromkeys(missing)))
+    return flakes, triggers
 
 
 def _render_parts(parts: list) -> tuple[str, str]:
@@ -543,7 +602,7 @@ class FlakeStack:
         # family it actually loaded (#382).
         model_family = filename_state.get("model_family") or model_family
 
-        flakes = _resolve_flakes(flakes_json)
+        flakes, filename_state["triggers"] = _resolve_with_triggers(flakes_json, filename_state.get("triggers", []))
 
         from .flake_compose import (
             _load_cn_image, _fit_cn_image, anima_cn_choice, apply_anima_vace, apply_loras, apply_model_patch_cn,

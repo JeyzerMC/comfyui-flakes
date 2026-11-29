@@ -17,7 +17,7 @@ from . import flake_caption, flake_families, flake_io
 from .flake_compose import _load_cn_image, _load_lora
 from .flake_io import _resolve_model_name
 from .full_flake_node import (_apply_attention, _apply_preset_overrides, _attention_options, _build_filename_prefix,
-                              _join_prompts, _resolve_flakes)
+                              _join_prompts, _resolve_with_triggers)
 
 _PLACEHOLDERS = ("Select a preset...", "No model preset is selected")
 
@@ -195,7 +195,8 @@ class FlakeAnimStack:
     )
 
     def execute(self, family: str, flake_anim_data: dict, flakes_json: str):
-        flakes = _resolve_flakes(flakes_json)
+        filename_state = flake_anim_data["filename_state"]
+        flakes, triggers = _resolve_with_triggers(flakes_json, filename_state.get("triggers", []))
         # The queue puts each job's start image on its grid item as `image`
         # (#441); the last one in the chain wins.
         images = [e["image"] for e in json.loads(flakes_json or "[]")
@@ -203,7 +204,6 @@ class FlakeAnimStack:
         # LoRA schedules are cond hooks and nothing is encoded here, so
         # animate flake LoRAs apply at their plain strength.
         models, lora_entries = _apply_anim_loras(flake_anim_data["models"], [lr for f in flakes for lr in f.loras])
-        filename_state = flake_anim_data["filename_state"]
         pos_text, neg_text, prompt_parts = _join_prompts(
             flake_anim_data["pos_text"], flake_anim_data["neg_text"], flakes, filename_state.get("prompt_parts"))
         return ({
@@ -217,6 +217,7 @@ class FlakeAnimStack:
                 "stems": filename_state["stems"] + [f.output_stem for f in flakes if f.output_stem],
                 "loras": filename_state["loras"] + lora_entries,
                 "prompt_parts": prompt_parts,
+                "triggers": triggers,
             },
         },)
 
@@ -262,9 +263,10 @@ class FlakeAnimCaption:
                 raise ValueError(f"Animate preset '{p.name}' has no Caption model — set one in the preset editor to auto-caption.")
             if not job.get("image"):
                 raise ValueError(f"Flake Animate Caption: job {i + 1} (preset '{p.name}') has no start image.")
-            pos_text, neg_text, parts = p.positive.strip(), p.negative.strip(), None
+            pos_text, neg_text, parts, triggers = p.positive.strip(), p.negative.strip(), None, []
             for flakes_json in job["flakes"]:
-                pos_text, neg_text, parts = _join_prompts(pos_text, neg_text, _resolve_flakes(flakes_json), parts)
+                flakes, triggers = _resolve_with_triggers(flakes_json, triggers)
+                pos_text, neg_text, parts = _join_prompts(pos_text, neg_text, flakes, parts)
             jobs.append((_resolve_model_name("text_encoders", p.caption_model), p, pos_text, job["image"]))
 
         m = nodes.NODE_CLASS_MAPPINGS

@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   variant choice, on or off by default, and a `toggler` on downstream flakes
   and choices (`-tails, face, +front`) that switches the options of every
   flake before it in the generation (#462).
+- Flake triggers: a flake's `trigger: {category, tag}` puts the tag in its
+  prompt, and `<category#n>` placeholders in downstream prompts become the tag
+  of the n-th flake of that category in the chain. Grid items can carry
+  `temp_links` and Flake Stack items can be `activatable`; those flakes join
+  the generation only when a placeholder names them (#489).
 
 ## [0.2.0] - 2026-10-19
 

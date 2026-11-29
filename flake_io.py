@@ -305,6 +305,8 @@ class Flake:
     # still switch them; toggler tokens as (name, on) (#462).
     options: dict[str, PromptOption] = field(default_factory=dict)
     toggler: list[tuple[str, bool]] = field(default_factory=list)
+    # (category, tag): the tag joins the prompt and fills `<category#n>` placeholders (#489).
+    trigger: tuple[str, str] | None = None
     # Animate flakes: the preset's caption model writes the video prompt.
     auto_caption: bool = False
 
@@ -1184,6 +1186,15 @@ def _parse_toggler(raw: dict[str, Any]) -> list[tuple[str, bool]]:
     return [(t[1:].strip(), t[0] == "+") if t[0] in "+-" else (t, True) for t in tokens if t.strip("+- ")]
 
 
+def _parse_trigger(raw: dict[str, Any]) -> tuple[str, str] | None:
+    """`trigger: {category: char, tag: orintaro}`; None unless both are set (#489)."""
+    trigger = raw.get("trigger")
+    if not isinstance(trigger, dict):
+        return None
+    category, tag = str(trigger.get("category") or "").strip(), str(trigger.get("tag") or "").strip()
+    return (category, tag) if category and tag else None
+
+
 def _flake_from_raw(name: str, raw: dict[str, Any]) -> Flake:
     prompts = _parse_prompt_list(raw)
     unscheduled = [p for p in prompts if not p.schedule]
@@ -1220,6 +1231,7 @@ def _flake_from_raw(name: str, raw: dict[str, Any]) -> Flake:
         flake_link=(links[0] if links else None),
         options=_parse_prompt_options(raw),
         toggler=_parse_toggler(raw),
+        trigger=_parse_trigger(raw),
         auto_caption=bool(raw.get("auto_caption")),
     )
 
@@ -1252,6 +1264,8 @@ def resolve(entry: dict[str, Any]) -> Flake:
         flake = _flake_from_raw("__inline__", entry.get("content") or {})
     else:
         flake = load_flake(entry["name"])
+    if flake.trigger:
+        flake.positive = _join_prompt_text([flake.trigger[1], flake.positive])
 
     # Legacy single LoRA strength override
     if "strength" in entry and entry["strength"] is not None:
