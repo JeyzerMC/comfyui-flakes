@@ -703,6 +703,7 @@ export async function openEditModal({ mode, name, data, dirs, family = "SDXL/Bas
             flake_links: normalizeLinks(data),
             prompt_options: JSON.parse(JSON.stringify(data.prompt_options || [])),
             toggler: data.toggler ?? "",
+            trigger: { category: data.trigger?.category ?? "", tag: data.trigger?.tag ?? "" },
         };
         if (!Array.isArray(fieldState.controlnets._)) {
             const arr = Array.isArray(fieldState.controlnets) ? [...fieldState.controlnets] : [];
@@ -711,7 +712,7 @@ export async function openEditModal({ mode, name, data, dirs, family = "SDXL/Bas
 
         // Derive field order from YAML key order (Python preserves insertion order)
         const activeFields = [];
-        const knownFieldKeys = { loras: "lora", path: "lora", prompt: "prompt", prompts: "prompt", resolution: "resolution", controlnets: "controlnets", variants: "variants", options: "variants", flake_links: "flake_link", flake_link: "flake_link", prompt_options: "prompt_options", toggler: "toggler" };
+        const knownFieldKeys = { loras: "lora", path: "lora", prompt: "prompt", prompts: "prompt", resolution: "resolution", controlnets: "controlnets", variants: "variants", options: "variants", flake_links: "flake_link", flake_link: "flake_link", prompt_options: "prompt_options", toggler: "toggler", trigger: "trigger" };
         for (const key of Object.keys(data)) {
             const ft = knownFieldKeys[key];
             if (ft && !activeFields.includes(ft)) activeFields.push(ft);
@@ -725,6 +726,7 @@ if (!activeFields.includes("controlnets") && fieldState.controlnets._.length > 0
         if (!activeFields.includes("flake_link") && fieldState.flake_links && fieldState.flake_links.length) activeFields.push("flake_link");
         if (!activeFields.includes("prompt_options") && fieldState.prompt_options.length) activeFields.push("prompt_options");
         if (!activeFields.includes("toggler") && fieldState.toggler) activeFields.push("toggler");
+        if (!activeFields.includes("trigger") && (fieldState.trigger.category || fieldState.trigger.tag)) activeFields.push("trigger");
 
         const optionalBox = document.createElement("div");
         css(optionalBox, "display:flex;flex-direction:column;gap:8px;");
@@ -832,6 +834,7 @@ if (!activeFields.includes("controlnets") && fieldState.controlnets._.length > 0
                     if (fieldType === "flake_link") fieldState.flake_links = [];
                     if (fieldType === "prompt_options") fieldState.prompt_options = [];
                     if (fieldType === "toggler") fieldState.toggler = "";
+                    if (fieldType === "trigger") fieldState.trigger = { category: "", tag: "" };
                     renderFields();
                 });
                 header.appendChild(delFieldBtn);
@@ -1773,6 +1776,22 @@ if (!activeFields.includes("controlnets") && fieldState.controlnets._.length > 0
                     renderOptionList(optBox, fieldState.prompt_options);
                 }
                 if (fieldType === "toggler") fieldWrap.appendChild(makeTogglerInput(fieldState));
+                if (fieldType === "trigger") {
+                    const row = document.createElement("div");
+                    css(row, "display:flex;gap:8px;align-items:center;");
+                    for (const [part, label, hint] of [["category", "Category", "e.g. char"], ["tag", "Tag", "e.g. orintaro"]]) {
+                        const partLabel = document.createElement("span");
+                        partLabel.textContent = label;
+                        css(partLabel, "color:#888;font-size:12px;");
+                        const input = makeComfyInput(fieldState.trigger[part], hint);
+                        input.addEventListener("input", () => { fieldState.trigger[part] = input.value; });
+                        row.append(partLabel, input);
+                    }
+                    const hintEl = document.createElement("div");
+                    hintEl.textContent = "Prompts use <category#n> to refer to the n-th flake with this category.";
+                    css(hintEl, "color:#777;font-size:11px;");
+                    fieldWrap.append(row, hintEl);
+                }
 
                 optionalBox.appendChild(fieldWrap);
             }
@@ -1803,6 +1822,7 @@ if (!activeFields.includes("controlnets") && fieldState.controlnets._.length > 0
             { key: "flake_link", label: "Flake link" },
             { key: "prompt_options", label: "Options" },
             { key: "toggler", label: "Toggler" },
+            { key: "trigger", label: "Trigger" },
         ];
         for (const ft of fieldTypes) {
             const item = document.createElement("button");
@@ -1982,6 +2002,11 @@ if (!activeFields.includes("controlnets") && fieldState.controlnets._.length > 0
                     if (opts.length) ordered.prompt_options = opts;
                 }
                 if (ft === "toggler" && fieldState.toggler.trim()) ordered.toggler = fieldState.toggler.trim();
+                if (ft === "trigger") {
+                    const category = fieldState.trigger.category.trim();
+                    const tag = fieldState.trigger.tag.trim();
+                    if (category && tag) ordered.trigger = { category, tag };
+                }
                 if (ft === "flake_link" && Array.isArray(fieldState.flake_links) && fieldState.flake_links.length > 0) {
                     const outLinks = serializeLinks(fieldState.flake_links);
                     if (outLinks.length > 0) ordered.flake_links = outLinks;
