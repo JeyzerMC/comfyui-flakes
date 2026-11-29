@@ -25,6 +25,8 @@ const ITEM_SIZE = { img: [90, 100], anim: [104, 128] };
 function makeBlock({ entry, idx, kind, family, onEdit, onRemove, onReplace, onToggleBypass, onDuplicate, onEntryChanged, onDragStart, onDragOver, onDrop, onDragEnd }) {
     const isDefault = !!entry.inline;
     const isBypassed = !!entry.bypassed;
+    // Bypass wins over Activatable (#492).
+    const isActivatable = !isDefault && !isBypassed && !!entry.activatable;
     const isAnim = kind === "anim";
     const hasCover = !isDefault && entry.name;
     const block = document.createElement("div");
@@ -33,9 +35,9 @@ function makeBlock({ entry, idx, kind, family, onEdit, onRemove, onReplace, onTo
 
     css(block, `position:relative;height:${ITEM_SIZE[kind][1]}px;background:${
         isDefault ? "#2a3a4a" : isBypassed ? "#1a1a1a" : "#2a2a2a"
-    };border:1px solid ${
+    };border:1px ${isActivatable ? "dashed #4a9eff" : `solid ${
         isDefault ? "#3a5a8a" : isBypassed ? "#333" : "#444"
-    };border-radius:4px;cursor:pointer;font-size:11px;color:#ddd;user-select:none;box-sizing:border-box;${
+    }`};border-radius:4px;cursor:pointer;font-size:11px;color:#ddd;user-select:none;box-sizing:border-box;${
         hasCover || isAnim ? "background-size:cover;background-position:center;" : ""
     }${isBypassed ? "opacity:0.45;" : ""}`);
 
@@ -104,6 +106,14 @@ function makeBlock({ entry, idx, kind, family, onEdit, onRemove, onReplace, onTo
         dup.addEventListener("mousedown", (e) => e.stopPropagation());
         dup.addEventListener("dblclick", (e) => e.stopPropagation());
         block.appendChild(dup);
+    }
+
+    if (isActivatable) {
+        const badge = document.createElement("div");
+        badge.textContent = "A";
+        badge.title = "Activatable: only used when a placeholder activates it";
+        css(badge, "position:absolute;top:3px;right:20px;z-index:6;width:14px;height:14px;border-radius:3px;background:#1f3a5c;border:1px solid #4a9eff;color:#fff;font-size:9px;font-weight:700;line-height:12px;text-align:center;box-sizing:border-box;");
+        block.appendChild(badge);
     }
 
     if (!isDefault && entry.favorite) {
@@ -182,7 +192,7 @@ function makeBlock({ entry, idx, kind, family, onEdit, onRemove, onReplace, onTo
     return { block, triangleBtn, refreshName, refreshVisuals };
 }
 
-function makeInstanceControls(block, entry, idx, onChanged, triangleBtn, onVariantChange) {
+function makeInstanceControls(block, entry, idx, onChanged, triangleBtn, onVariantChange, onEntryChanged) {
     if (entry.inline) return { toggleOptionsPanel: () => {} };
 
     // Options panel (hidden by default). Container is a flex row so we can add
@@ -240,6 +250,18 @@ function makeInstanceControls(block, entry, idx, onChanged, triangleBtn, onVaria
             onChanged();
         });
         nativeColumn.appendChild(opInput);
+
+        // Activatable (#492): left out unless a <category#n> placeholder activates it.
+        const actBtn = document.createElement("button");
+        actBtn.textContent = "Activatable";
+        actBtn.title = "Only used when a placeholder activates it";
+        css(actBtn, `margin-top:2px;padding:2px;font-size:9px;border-radius:3px;cursor:pointer;border:1px solid ${entry.activatable ? "#4a9eff;background:#1f3a5c;color:#fff" : "#333;background:#1a1a1a;color:#777"};`);
+        actBtn.addEventListener("click", () => {
+            if (entry.activatable) delete entry.activatable;
+            else entry.activatable = true;
+            onEntryChanged();
+        });
+        nativeColumn.appendChild(actBtn);
 
         // 2. LoRA strength sliders
         if (hasLoras) {
@@ -726,7 +748,7 @@ export function setupFlakeWidget(node, { kind = "img" } = {}) {
                     _hideAllDropIndicators();
                 },
             });
-            makeInstanceControls(blk, entries[i], i, () => writeEntries(entries), triangleBtn, refreshVisuals);
+            makeInstanceControls(blk, entries[i], i, () => writeEntries(entries), triangleBtn, refreshVisuals, () => { writeEntries(entries); render(); });
             grid.appendChild(blk);
         }
         if (grid._addBlock) grid.appendChild(grid._addBlock);
@@ -876,7 +898,7 @@ export function setupFlakeWidget(node, { kind = "img" } = {}) {
             if (d.loras) loras = d.loras.map(l => l.strength ?? 1.0);
             else if (d.path) loras = [d.strength ?? 1.0];
         } catch {}
-        arr[idx] = { name: result.name, loras, variant: {}, has_lora, display_name, flake_type, favorite, images: arr[idx].images, temp_links: arr[idx].temp_links };
+        arr[idx] = { name: result.name, loras, variant: {}, has_lora, display_name, flake_type, favorite, images: arr[idx].images, temp_links: arr[idx].temp_links, activatable: arr[idx].activatable };
         writeEntries(arr);
         render();
     }
