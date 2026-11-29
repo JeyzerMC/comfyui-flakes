@@ -1,6 +1,6 @@
 import { openOverlay } from "./modal.js";
 import { css, makeButton, makeComfyInput, makeComfyValueSlider, familyFolder, renderFlakeLabel, ANIM_DIR } from "./utils.js";
-import { getCoverUrl, getPresetCoverUrl, getVariantImageUrl, THUMB, fetchBrowse, fetchLoras, fetchCheckpoints, fetchAnimFamily, pickedImageUrl, uploadInputImage } from "./api.js";
+import { getCoverUrl, getPresetCoverUrl, getVariantImageUrl, THUMB, fetchBrowse, fetchList, fetchFlake, fetchLoras, fetchCheckpoints, fetchAnimFamily, pickedImageUrl, uploadInputImage } from "./api.js";
 
 const BROWSE_TYPE_LABELS = {
     checkpoints: "models/checkpoints",
@@ -861,4 +861,124 @@ function openItemImages(entry, onChanged) {
     }
     render();
     makeItemImagesDropTarget(panel, entry, changed);
+}
+
+// Bottom-left button of an img Flake Combo / Stack grid item (#491): opens the
+// item's temp-linked flakes. Hover-only while the list is empty.
+const tempLinksStyle = document.createElement("style");
+tempLinksStyle.textContent = `
+.flakes-temp-links-empty { opacity:0; }
+[data-flake-block]:hover > .flakes-temp-links-empty { opacity:1; }`;
+document.head.appendChild(tempLinksStyle);
+
+export function makeItemTempLinksButton(entry, onChanged, family) {
+    const count = entry.temp_links?.length || 0;
+    const btn = document.createElement("button");
+    btn.textContent = count ? String(count) : "+";
+    btn.title = "Temp-linked flakes (used when a placeholder activates them)";
+    if (!count) btn.className = "flakes-temp-links-empty";
+    css(btn, "position:absolute;bottom:2px;left:2px;z-index:6;min-width:18px;height:16px;padding:0 4px;border:none;border-radius:8px;background:rgba(0,0,0,0.65);color:#cfe6ff;font-size:10px;font-weight:700;line-height:16px;cursor:pointer;");
+    btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openItemTempLinks(entry, onChanged, family);
+    });
+    btn.addEventListener("mousedown", (e) => e.stopPropagation());
+    btn.addEventListener("dblclick", (e) => e.stopPropagation());
+    return btn;
+}
+
+// Ordered list of an item's temp links: drag reorders, ✕ removes, "+ Add
+// flake" appends one from the flake picker.
+function openItemTempLinks(entry, onChanged, family) {
+    const { panel, content, footer } = openOverlay();
+    css(panel, panel.style.cssText + "width:440px;");
+    const infos = new Map();
+    let dragFrom = null;
+
+    function changed() {
+        onChanged();
+        render();
+    }
+
+    // Resolves to { title, trigger }, or null when the flake no longer exists.
+    function info(name) {
+        if (!infos.has(name)) {
+            infos.set(name, fetchFlake(name).then(d => ({ title: d.name || name.split("/").pop(), trigger: d.trigger }), () => null));
+        }
+        return infos.get(name);
+    }
+
+    function render() {
+        const links = entry.temp_links || [];
+        const rows = links.map(({ name }, i) => {
+            const row = document.createElement("div");
+            css(row, "display:flex;align-items:center;gap:8px;padding:4px;border-radius:4px;background:#252525;cursor:grab;");
+            row.draggable = true;
+            row.addEventListener("dragstart", () => { dragFrom = i; });
+            row.addEventListener("dragend", () => { dragFrom = null; });
+            row.addEventListener("dragover", (e) => { if (dragFrom !== null && dragFrom !== i) e.preventDefault(); });
+            row.addEventListener("drop", (e) => {
+                if (dragFrom === null) return;
+                e.preventDefault();
+                links.splice(i, 0, ...links.splice(dragFrom, 1));
+                dragFrom = null;
+                changed();
+            });
+
+            const pos = document.createElement("div");
+            pos.textContent = String(i + 1);
+            pos.title = "Position in this item's list. The global #n also counts the host flake, earlier items and upstream nodes.";
+            css(pos, "width:16px;text-align:right;font-size:11px;color:#888;");
+            const thumb = document.createElement("div");
+            css(thumb, `width:40px;height:40px;flex-shrink:0;border-radius:4px;background:#2a2a2a center/cover no-repeat;background-image:url(${getCoverUrl(name, THUMB)});`);
+            const title = document.createElement("div");
+            title.textContent = name.split("/").pop();
+            title.title = name;
+            css(title, "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;");
+            const trigger = document.createElement("div");
+            css(trigger, "font-size:11px;color:#9cc4ff;white-space:nowrap;");
+            info(name).then(d => {
+                if (!d) {
+                    title.textContent = `${name.split("/").pop()} (missing)`;
+                    return;
+                }
+                title.textContent = d.title;
+                if (d.trigger?.category && d.trigger?.tag) {
+                    trigger.textContent = `${d.trigger.category} · ${d.trigger.tag}`;
+                } else {
+                    trigger.textContent = "no trigger";
+                    trigger.style.color = "#666";
+                }
+            });
+
+            const remove = document.createElement("button");
+            remove.textContent = "✕";
+            remove.title = "Remove temp link";
+            css(remove, "width:18px;height:18px;padding:0;border:none;border-radius:9px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;line-height:18px;cursor:pointer;");
+            remove.addEventListener("click", () => {
+                links.splice(i, 1);
+                changed();
+            });
+            row.append(pos, thumb, title, trigger, remove);
+            return row;
+        });
+        if (!rows.length) {
+            const empty = document.createElement("div");
+            empty.textContent = "No temp-linked flakes";
+            css(empty, "color:#777;font-size:12px;");
+            rows.push(empty);
+        }
+        content.replaceChildren(...rows);
+    }
+
+    const add = makeButton("+ Add flake");
+    add.addEventListener("click", async () => {
+        const { flakes, directories, display_names, tag_names, favorites, folder_covers } = await fetchList(family, "img");
+        const result = await openFileLoadPicker({ flakes, directories, family, kind: "img", displayNames: display_names, tagNames: tag_names, favorites, folderCovers: folder_covers });
+        if (!result?.name) return;
+        entry.temp_links = [...(entry.temp_links || []), { name: result.name }];
+        changed();
+    });
+    footer.appendChild(add);
+    render();
 }

@@ -8,7 +8,7 @@ import {
 import { saveLocalToDisk } from "../bundle.js";
 import { fetchList, fetchFlake, getCoverUrl, getVariantImageUrl, THUMB, fetchFlakeMeta, cachedVariantDefaults, invalidateList, importAnimFlakeApi, pickedImageUrl } from "../api.js";
 import { openEditModal } from "../flake-modal.js";
-import { openFileLoadPicker, makeItemImagesButton, makeItemImagesDropTarget } from "../pickers.js";
+import { openFileLoadPicker, makeItemImagesButton, makeItemImagesDropTarget, makeItemTempLinksButton } from "../pickers.js";
 import { stackImageJobs } from "../queue.js";
 
 // Append the name of the first tag-name LoRA (#274, #476) to a flake's grid display
@@ -22,7 +22,7 @@ function appendLoraTags(baseName, data, variant) {
 // input image (#441).
 const ITEM_SIZE = { img: [90, 100], anim: [104, 128] };
 
-function makeBlock({ entry, idx, kind, onEdit, onRemove, onReplace, onToggleBypass, onDuplicate, onImagesChanged, onDragStart, onDragOver, onDrop, onDragEnd }) {
+function makeBlock({ entry, idx, kind, family, onEdit, onRemove, onReplace, onToggleBypass, onDuplicate, onEntryChanged, onDragStart, onDragOver, onDrop, onDragEnd }) {
     const isDefault = !!entry.inline;
     const isBypassed = !!entry.bypassed;
     const isAnim = kind === "anim";
@@ -108,13 +108,15 @@ function makeBlock({ entry, idx, kind, onEdit, onRemove, onReplace, onToggleBypa
 
     if (!isDefault && entry.favorite) {
         const star = makeFavoriteStar();
-        // Animate items keep the bottom-left for their input images button.
-        if (isAnim) Object.assign(star.style, { left: "auto", right: "20px" });
+        // The bottom-left holds the input images or temp links button.
+        Object.assign(star.style, { left: "auto", right: "20px" });
         block.appendChild(star);
     }
     if (isAnim) {
-        block.appendChild(makeItemImagesButton(entry, onImagesChanged));
-        makeItemImagesDropTarget(block, entry, onImagesChanged);
+        block.appendChild(makeItemImagesButton(entry, onEntryChanged));
+        makeItemImagesDropTarget(block, entry, onEntryChanged);
+    } else if (!isDefault) {
+        block.appendChild(makeItemTempLinksButton(entry, onEntryChanged, family));
     }
 
     // Name — stacked label: name line, dimmer tag line (#297), variant suffix.
@@ -681,12 +683,13 @@ export function setupFlakeWidget(node, { kind = "img" } = {}) {
                 entry: entries[i],
                 idx: i,
                 kind,
+                family: getFamily(),
                 onEdit: handleEdit,
                 onRemove: handleRemove,
                 onReplace: handleReplace,
                 onToggleBypass: handleToggleBypass,
                 onDuplicate: handleDuplicate,
-                onImagesChanged: () => { writeEntries(entries); render(); },
+                onEntryChanged: () => { writeEntries(entries); render(); },
                 onDragStart: (e, idx, el) => {
                     dragSrcIdx = idx;
                     Object.assign(flakeDrag, { node, entry: entries[idx], take: () => takeDragged(idx), kind });
@@ -873,7 +876,7 @@ export function setupFlakeWidget(node, { kind = "img" } = {}) {
             if (d.loras) loras = d.loras.map(l => l.strength ?? 1.0);
             else if (d.path) loras = [d.strength ?? 1.0];
         } catch {}
-        arr[idx] = { name: result.name, loras, variant: {}, has_lora, display_name, flake_type, favorite, images: arr[idx].images };
+        arr[idx] = { name: result.name, loras, variant: {}, has_lora, display_name, flake_type, favorite, images: arr[idx].images, temp_links: arr[idx].temp_links };
         writeEntries(arr);
         render();
     }

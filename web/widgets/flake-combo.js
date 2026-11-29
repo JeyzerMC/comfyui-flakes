@@ -8,14 +8,14 @@ import {
 import { saveLocalToDisk } from "../bundle.js";
 import { fetchList, fetchFlake, getCoverUrl, getVariantImageUrl, THUMB, fetchFlakeMeta, cachedVariantDefaults, importAnimFlakeApi, pickedImageUrl } from "../api.js";
 import { openEditModal } from "../flake-modal.js";
-import { openFileLoadPicker, openVariantMultiPicker, makeItemImagesButton, makeItemImagesDropTarget } from "../pickers.js";
+import { openFileLoadPicker, openVariantMultiPicker, makeItemImagesButton, makeItemImagesDropTarget, makeItemTempLinksButton } from "../pickers.js";
 import { getGeneratingUid, newItemUid } from "../queue.js";
 
 // Grid item [width, height] per kind; animate items are larger to show their
 // input image (#441).
 const ITEM_SIZE = { img: [90, 100], anim: [104, 128] };
 
-function makeComboBlock({ entry, idx, kind, isActive, isGenerating, onEdit, onRemove, onReplace, onToggleBypass, onSingleOut, onDuplicate, onImagesChanged, onDragStart, onDragOver, onDrop, onDragEnd }) {
+function makeComboBlock({ entry, idx, kind, family, isActive, isGenerating, onEdit, onRemove, onReplace, onToggleBypass, onSingleOut, onDuplicate, onEntryChanged, onDragStart, onDragOver, onDrop, onDragEnd }) {
     const hasCover = !!entry.name;
     const isBypassed = !!entry.bypassed;
     const isAnim = kind === "anim";
@@ -111,13 +111,15 @@ function makeComboBlock({ entry, idx, kind, isActive, isGenerating, onEdit, onRe
 
     if (entry.favorite) {
         const star = makeFavoriteStar();
-        // Animate items keep the bottom-left for their input images button.
-        if (isAnim) Object.assign(star.style, { left: "auto", right: "20px" });
+        // The bottom-left holds the input images or temp links button.
+        Object.assign(star.style, { left: "auto", right: "20px" });
         block.appendChild(star);
     }
     if (isAnim) {
-        block.appendChild(makeItemImagesButton(entry, onImagesChanged));
-        makeItemImagesDropTarget(block, entry, onImagesChanged);
+        block.appendChild(makeItemImagesButton(entry, onEntryChanged));
+        makeItemImagesDropTarget(block, entry, onEntryChanged);
+    } else {
+        block.appendChild(makeItemTempLinksButton(entry, onEntryChanged, family));
     }
 
     // Name — stacked label: name line, dimmer tag line (#297), variant suffix.
@@ -674,6 +676,7 @@ export function setupFlakeComboWidget(node, { kind = "img" } = {}) {
                 entry: flakes[i],
                 idx: i,
                 kind,
+                family: getFamily(),
                 isActive: i === activeIdx,
                 isGenerating: generatingUid != null && flakes[i]._uid === generatingUid,
                 onEdit: handleEdit,
@@ -682,7 +685,7 @@ export function setupFlakeComboWidget(node, { kind = "img" } = {}) {
                 onToggleBypass: handleToggleBypass,
                 onSingleOut: handleSingleOut,
                 onDuplicate: handleDuplicate,
-                onImagesChanged: () => { writeAllFlakes(flakes); render(); },
+                onEntryChanged: () => { writeAllFlakes(flakes); render(); },
                 onDragStart: (e, idx, el) => {
                     dragSrcIdx = idx;
                     Object.assign(flakeDrag, { node, entry: flakes[idx], take: () => takeDragged(idx), kind });

@@ -23,7 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prompt, and `<category#n>` placeholders in downstream prompts become the tag
   of the n-th flake of that category in the chain. Grid items can carry
   `temp_links` and Flake Stack items can be `activatable`; those flakes join
-  the generation only when a placeholder names them (#489).
+  the generation only when a placeholder names them (#489). Img Flake Combo /
+  Stack items edit their temp links from a bottom-left button (#491).
 
 ## [0.2.0] - 2026-10-19
 
