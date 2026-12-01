@@ -192,6 +192,23 @@ def test_upstream_triggers_are_not_mutated():
     assert [t["active"] for t in upstream] == [True, False]
 
 
+def test_resolve_chain_tags_and_activated_per_node():
+    chain = [[{"name": "okabe", "temp_links": [{"name": "suzuha"}]}, {"name": "lamp", "activatable": True}],
+             [{"name": "duo"}], [{"name": "hug"}, {"name": "luffy"}]]
+    nodes = ffn._resolve_chain([json.dumps(n) for n in chain])
+    assert nodes == [
+        {"tags": {"char": ["orintaro", "samane"], "obj": ["lava lamp"]}, "activated": []},
+        {"tags": {"char": ["orintaro", "samane"], "obj": ["lava lamp"]}, "activated": [{"name": "suzuha"}]},
+        {"tags": {"char": ["orintaro", "samane", "luffy"], "obj": ["lava lamp"]},
+         "activated": [{"name": "lamp", "activatable": True}]},
+    ]
+
+
+def test_resolve_chain_stops_at_a_missing_flake():
+    chain = [[{"name": "okabe"}], [{"name": "gone"}], [{"name": "luffy"}]]
+    assert ffn._resolve_chain([json.dumps(n) for n in chain]) == [{"tags": {"char": ["orintaro"]}, "activated": []}]
+
+
 def test_anim_stack_and_caption_job_resolve_the_same(monkeypatch):
     chain = [json.dumps([{"name": "okabe", "temp_links": [{"name": "suzuha"}]}]), json.dumps([{"name": "duo"}])]
     monkeypatch.setattr(anim, "_apply_anim_loras", lambda models, loras: (models, [lr.path for lr in loras]))

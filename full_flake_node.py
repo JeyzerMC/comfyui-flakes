@@ -526,6 +526,33 @@ def _resolve_with_triggers(flakes_json: str, triggers: list[dict]) -> tuple[list
     return flakes, triggers
 
 
+def _resolve_chain(chain: list[str]) -> list[dict]:
+    """Walk a chain of ``flakes_json`` strings like chained Flake Stack / Combo
+    nodes. Per node: ``tags``, the candidate tags per category in ``#n`` order
+    as that node sees them, and ``activated``, the pending entries it activated
+    (#499). Stops at a node that fails to resolve (a missing flake) and
+    returns the nodes before it."""
+    nodes, triggers = [], []
+    for flakes_json in chain:
+        try:
+            _, after = _resolve_with_triggers(flakes_json, triggers)
+            own = [e for e in json.loads(flakes_json) if isinstance(e, dict) and not e.get("activatable")]
+        except (FileNotFoundError, ValueError) as exc:
+            logging.warning("[flakes] resolve chain stopped: %s", exc)
+            break
+        # Upstream candidates were pending if inactive before this node; this
+        # node's own ones unless they are plain (non-activatable) entries.
+        was = [t["active"] for t in triggers]
+        activated = [t["entry"] for i, t in enumerate(after)
+                     if t["active"] and not (was[i] if i < len(was) else t["entry"] in own)]
+        tags: dict[str, list[str]] = {}
+        for t in after:
+            tags.setdefault(t["category"], []).append(t["tag"])
+        nodes.append({"tags": tags, "activated": activated})
+        triggers = after
+    return nodes
+
+
 def _render_parts(parts: list) -> tuple[str, str]:
     """(positive, negative) of the prompt parts: each part's text with its
     active options; positives joined with " BREAK ", negatives with ", "."""

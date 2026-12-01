@@ -1,7 +1,7 @@
 """Tests for the file picker's `models` root and the diffusion model sibling
 image (#440): models/unet and models/diffusion_models are listed and
 browsable, junctioned folders included. flake_server is loaded with aiohttp,
-PromptServer and flake_compose stubbed."""
+PromptServer, flake_compose and full_flake_node stubbed."""
 import asyncio
 import importlib.util
 import os
@@ -43,6 +43,7 @@ def _setup():
     compose = types.ModuleType(f"{PKG}.flake_compose")
     compose.anima_cn_files = None
     sys.modules[f"{PKG}.flake_compose"] = compose
+    sys.modules[f"{PKG}.full_flake_node"] = types.ModuleType(f"{PKG}.full_flake_node")
     _load("flake_io")
     return fp, _load("flake_server")
 

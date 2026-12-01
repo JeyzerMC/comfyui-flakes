@@ -1,6 +1,6 @@
 import { css, effectiveVariant, expandEntryVariants, choiceFlakeLinks } from "../utils.js";
 import { openOverlay } from "../modal.js";
-import { fetchFlake, fetchPreset, getCoverUrl, getPresetCoverUrl, getVariantImageUrl, THUMB, fetchFlakeMeta, cachedVariantDefaults, pickedImageUrl } from "../api.js";
+import { fetchFlake, fetchPreset, fetchResolvedChain, getCoverUrl, getPresetCoverUrl, getVariantImageUrl, THUMB, fetchFlakeMeta, cachedVariantDefaults, pickedImageUrl } from "../api.js";
 import { getActiveBatch, subscribeBatch, variantKey, itemImageJobs, stackImageJobs } from "../queue.js";
 
 // Cartesian product of a flake's variant groups ({group:[choices]}) -> one
@@ -104,13 +104,17 @@ export function collectChain(startNode) {
     return chain.reverse();
 }
 
-// Active flakes of a FlakeStack with their index in flakes_json.
-function stackEntries(node) {
+// A FlakeStack's flakes_json entries.
+function stackFlakesJson(node) {
     const w = node.widgets?.find(w => w.name === "flakes_json");
     let entries;
     try { entries = JSON.parse(w?.value || "[]"); } catch { entries = []; }
-    if (!Array.isArray(entries)) return [];
-    return entries.map((e, i) => ({ e, i })).filter(({ e }) => !e.inline && !e.bypassed && e.name);
+    return Array.isArray(entries) ? entries : [];
+}
+
+// Active flakes of a FlakeStack with their index in flakes_json.
+function stackEntries(node) {
+    return stackFlakesJson(node).map((e, i) => ({ e, i })).filter(({ e }) => !e.inline && !e.bypassed && e.name);
 }
 
 // Variant combinations of an "All Variants" flake, [] when its meta can't be read.
@@ -158,7 +162,7 @@ export async function buildModel(startNode) {
                 const combos = e._all_variants ? await flakeVariantCombos(e.name) : [];
                 if (combos.length > 1) {
                     axes.push({
-                        node, kind: "flake", label: "Flake Stack",
+                        node, kind: "flake", label: "Flake Stack", index: i,
                         items: combos.map(variant => makeFlakeCard({ ...e, variant }, `s${i}.${variantKey(variant)}`)),
                     });
                 } else {
@@ -196,7 +200,8 @@ export async function buildModel(startNode) {
             axes.push({ node, kind: "flake", label: "Flake Combo", items });
         }
     }
-    return { axes, fixed };
+    // resolved: chain request body -> /flakes/resolve_chain promise (#499).
+    return { axes, fixed, chain, resolved: new Map() };
 }
 
 // ── placeholder image ───────────────────────────────────────────────────────
@@ -309,18 +314,44 @@ async function buildCardStack(urlLists, seedKey, aspect, topUrl) {
     return canvas.toDataURL();
 }
 
+// Fill `<cat#n>` placeholders with a chain node's tags like the backend: an
+// unmatched one becomes empty and its text's comma list is tidied (#499).
+const PLACEHOLDER_RE = /<([^<>#\s]+)#([1-9]\d*)>/g;
+function fillPlaceholders(text, tags) {
+    let missing = false;
+    const out = text.replace(PLACEHOLDER_RE, (m, cat, n) => {
+        const tag = tags[cat]?.[n - 1];
+        if (tag === undefined) missing = true;
+        return tag ?? "";
+    });
+    return missing ? out.split(",").map(s => s.trim()).filter(Boolean).join(", ") : out;
+}
+
+// Put flake `d`'s trigger tag in front of its first `label` row from `start`
+// on, or in a row of its own, like flake_io.resolve (#499).
+function leadWithTrigger(rows, start, label, d) {
+    const tag = d.trigger?.category && String(d.trigger.tag || "").trim();
+    if (!tag) return;
+    const i = rows.findIndex(([k], j) => j >= start && k === label);
+    if (i < 0) rows.splice(start, 0, [label, tag]);
+    else rows[i] = [label, `${tag}, ${rows[i][1]}`];
+}
+
 // Convert a single flake entry into label/lora/prompt rows.
 // If the host flake has a flake_link, also append the linked flake's effective
 // rows (post-override) — #236. The effective variant/strength is derived
 // from per-grid override > yaml default > linked flake's own default.
-async function flakeEntryRows(entry) {
+// With its chain node's `tags` (#499) the prompts are shown as resolved:
+// placeholders filled and trigger tags leading; `activated` marks the label.
+async function flakeEntryRows(entry, tags = null, activated = false) {
     const loraRows = [];
     const promptRows = [];
     let hostData = null;
+    const mark = activated ? " (activated)" : "";
     try {
         const d = await fetchFlake(entry.name);
         hostData = d;
-        const label = entry.display_name || d.name || entry.name.split("/").pop() || entry.name;
+        const label = (entry.display_name || d.name || entry.name.split("/").pop() || entry.name) + mark;
         await fetchFlakeMeta(entry.name);
         const variant = effectiveVariant(entry.variant, cachedVariantDefaults(entry.name));
         const choices = Object.values(variant);
@@ -339,6 +370,7 @@ async function flakeEntryRows(entry) {
             if (pos) promptRows.push([`${vLabel} · Positive`, pos]);
             if (neg) promptRows.push([`${vLabel} · Negative`, neg]);
         }
+        if (tags) leadWithTrigger(promptRows, 0, `${vLabel} · Positive`, d);
         for (const [g, c] of Object.entries(variant)) {
             const v = d.variants?.[g]?.[c];
             for (const p of choicePrompts(v)) {
@@ -369,7 +401,7 @@ async function flakeEntryRows(entry) {
         try {
             const linkTarget = link.target;
             const linked = await fetchFlake(linkTarget);
-            const hostLabel = entry.display_name || hostData.name || entry.name.split("/").pop() || entry.name;
+            const hostLabel = (entry.display_name || hostData.name || entry.name.split("/").pop() || entry.name) + mark;
             const linkLabel = (linked.name || linkTarget).split("/").pop();
             const groupLabel = `${hostLabel} · linked: ${linkLabel}`;
             // Effective variant choices = grid override > yaml link variant > linked flake's default.
@@ -389,12 +421,14 @@ async function flakeEntryRows(entry) {
                 });
             }
             // Linked prompts
+            const start = promptRows.length;
             for (const p of flakePrompts(linked)) {
                 const linkPos = (p?.positive || "").trim();
                 const linkNeg = (p?.negative || "").trim();
                 if (linkPos) promptRows.push([`${groupLabel}${linkChoiceSuffix} · Positive`, linkPos]);
                 if (linkNeg) promptRows.push([`${groupLabel}${linkChoiceSuffix} · Negative`, linkNeg]);
             }
+            if (tags) leadWithTrigger(promptRows, start, `${groupLabel}${linkChoiceSuffix} · Positive`, linked);
             for (const [g, c] of Object.entries(linkVariant)) {
                 const v = linked.variants?.[g]?.[c];
                 for (const p of choicePrompts(v)) {
@@ -412,7 +446,8 @@ async function flakeEntryRows(entry) {
             }
         } catch { /* missing linked target — skip silently */ }
     }
-    return { loraRows, promptRows };
+    if (!tags) return { loraRows, promptRows };
+    return { loraRows, promptRows: promptRows.map(([k, v]) => [k, fillPlaceholders(v, tags)]).filter(([, v]) => v) };
 }
 
 // ── Per-combination data assembly ──────────────────────────────────────────
@@ -426,6 +461,35 @@ async function combinationData(model, selection) {
     model.axes.forEach((axis, i) => {
         if (axis.kind === "model") presetName = selection[i].presetName;
     });
+
+    // The chain's Flake Stack / Combo nodes with their entries as queued for
+    // this combination (#499): a Combo's selected entry, a Stack's flakes_json
+    // with its "All Variants" flakes set to the selected variant. `shown`
+    // pairs the entries listed in the overlay with whether they are common.
+    const nodes = [];
+    for (const { type, node } of model.chain) {
+        if (!STACK_TYPES.includes(type) && !FLAKE_COMBO_TYPES.includes(type)) continue;
+        const picked = new Map();
+        model.axes.forEach((axis, i) => {
+            if (axis.node === node && axis.kind === "flake" && selection[i]?.entry) picked.set(axis.index, selection[i].entry);
+        });
+        if (FLAKE_COMBO_TYPES.includes(type)) {
+            const entries = [...picked.values()];
+            nodes.push({ node, common: false, entries, shown: entries.map(e => [e, false]) });
+        } else {
+            nodes.push({
+                node, common: true,
+                entries: stackFlakesJson(node).map((e, i) => picked.get(i) ?? e),
+                shown: stackEntries(node).map(({ e, i }) => picked.has(i) ? [picked.get(i), false] : [e, true]),
+            });
+        }
+    }
+    // Muted / bypassed nodes are passed through when queued.
+    const live = nodes.filter(n => n.node.mode !== 2 && n.node.mode !== 4);
+    const chain = live.map(n => JSON.stringify(n.entries));
+    const body = JSON.stringify(chain);
+    if (!model.resolved.has(body)) model.resolved.set(body, fetchResolvedChain(chain).catch(() => null));
+    const resolving = model.resolved.get(body);
 
     const out = {
         modelRows: [],
@@ -465,23 +529,21 @@ async function combinationData(model, selection) {
         } catch { /* skip */ }
     }
 
-    // Common: fixed stack flakes (Flake Stack contributions are shared across all combinations).
-    for (const entry of model.fixed.stackFlakes) {
-        const rows = await flakeEntryRows(entry);
-        out.commonLoraRows.push(...rows.loraRows);
-        out.commonPromptRows.push(...rows.promptRows);
-    }
-
-    // Combo: every flake-axis's currently-selected entry (multiple axes are
-    // each rendered as their own block on the left panel).
-    for (let i = 0; i < model.axes.length; i++) {
-        const axis = model.axes[i];
-        if (axis.kind !== "flake") continue;
-        const entry = selection[i]?.entry;
-        if (!entry) continue;
-        const rows = await flakeEntryRows(entry);
-        out.comboLoraRows.push(...rows.loraRows);
-        out.comboPromptRows.push(...rows.promptRows);
+    // Flake Stack rows are common (shared across all combinations); every
+    // flake-axis's selected entry is combo data (multiple axes are each
+    // rendered as their own block on the left panel). With the chain resolved,
+    // activatable entries only show once activated, under the activating node.
+    const resolved = await resolving;
+    const addRows = (common, rows) => {
+        (common ? out.commonLoraRows : out.comboLoraRows).push(...rows.loraRows);
+        (common ? out.commonPromptRows : out.comboPromptRows).push(...rows.promptRows);
+    };
+    for (const n of nodes) {
+        const r = resolved?.[live.indexOf(n)];
+        for (const [entry, common] of n.shown) {
+            if (!(r && entry.activatable)) addRows(common, await flakeEntryRows(entry, r?.tags));
+        }
+        for (const entry of r?.activated || []) addRows(n.common, await flakeEntryRows(entry, r.tags, true));
     }
 
     // Cover candidates per selected item, in order: the variant image then the

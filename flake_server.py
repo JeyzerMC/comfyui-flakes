@@ -10,7 +10,7 @@ from server import PromptServer
 
 import folder_paths
 import latent_preview
-from . import flake_families, flake_io, flake_thumbs
+from . import flake_families, flake_io, flake_thumbs, full_flake_node
 from .flake_compose import anima_cn_files
 
 routes = PromptServer.instance.routes
@@ -835,6 +835,25 @@ async def _output_metadata(request: web.Request) -> web.Response:
     if sidecar is None:
         return _not_found(f"no metadata for '{filename}'")
     return web.FileResponse(sidecar)
+
+
+@routes.post("/flakes/resolve_chain")
+async def _resolve_chain(request: web.Request) -> web.Response:
+    """Placeholder tags and activated flakes per node of a chain of
+    ``flakes_json`` strings, for the Generation Data overlay (#499)."""
+    try:
+        body = await request.json()
+    except Exception:
+        return _bad_request("invalid JSON body")
+    chain = body.get("chain") if isinstance(body, dict) else None
+    if not isinstance(chain, list) or not all(isinstance(c, str) for c in chain):
+        return _bad_request("'chain' must be a list of flakes_json strings")
+    try:
+        nodes = await asyncio.to_thread(full_flake_node._resolve_chain, chain)
+    except Exception as exc:
+        logging.exception("[flakes] failed to resolve chain")
+        return _server_error(str(exc))
+    return web.json_response({"nodes": nodes})
 
 
 @routes.post("/flakes/bundle/stage")

@@ -143,6 +143,21 @@ export async function fetchBrowse(type, path = "", drive = "") {
     return (await r.json());
 }
 
+// Per node of a chain of flakes_json strings: the `<cat#n>` tags it sees and
+// the entries it activated, [{ tags: {cat: [tag]}, activated: [entry] }] (#499).
+export async function fetchResolvedChain(chain) {
+    const r = await fetch("/flakes/resolve_chain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chain }),
+    });
+    if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        throw new Error(err.error || `HTTP ${r.status}`);
+    }
+    return (await r.json()).nodes;
+}
+
 // name -> preset data promise, cleared when a preset is saved or deleted.
 const PRESET_CACHE = new Map();
 
