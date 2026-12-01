@@ -27,7 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Stack items edit their temp links from a bottom-left button (#491).
   A Flake Stack item's options dropdown has an Activatable toggle; such items
   show a dashed border and an "A" badge (#492). Saved images bundle
-  temp-linked flakes (#493).
+  temp-linked flakes (#493). New Character flakes start with a `char` trigger
+  whose tag follows the display name until edited (#497).
 - **MOSS/Image** model family (folder `moss`): the `moss_image` text encoder
   and the template's 25 steps, cfg 2.5, er_sde / simple at 1024x1024 (#495).
 - MOSS/Image depth ControlNet entries: the color/depth adapter from

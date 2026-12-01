@@ -221,11 +221,15 @@ export async function openEditModal({ mode, name, data, dirs, family = "SDXL/Bas
         // Optional fields seeded when a type is chosen while creating a flake.
         // The user can remove any of them afterwards.
         const DEFAULT_FIELDS_BY_TYPE = {
-            Character: ["lora", "prompt", "variants"],
+            Character: ["lora", "prompt", "variants", "trigger"],
             Slider: ["lora"],
             Style: ["lora", "prompt"],
             Pose: ["prompt", "controlnets"],
         };
+        // Tag seeded from the display name; it follows the name until the user edits it.
+        const triggerTagFromName = () => (displayNameInput?.value || "").trim().toLowerCase().replace(/\s+/g, "_");
+        let seededTriggerTag = null;
+        let triggerTagInput = null;
         const defaultLoraStrength = () => selectedType === "Character" ? 0.8 : 1.0;
         // Seed a type's default optional fields, skipping any already present so
         // user-entered fields are never clobbered. Hoisted so the type dropdown
@@ -242,6 +246,10 @@ export async function openEditModal({ mode, name, data, dirs, family = "SDXL/Bas
                 else if (key === "prompt") fieldState.prompts = [{}];
                 else if (key === "controlnets") fieldState.controlnets._ = [];
                 else if (key === "variants") fieldState.variants = type === "Character" ? { outfit: { classic: { default: true } } } : {};
+                else if (key === "trigger") {
+                    seededTriggerTag = triggerTagFromName();
+                    fieldState.trigger = { category: "char", tag: seededTriggerTag };
+                }
             }
             if (lastAdded) { renderFields(); scrollToFieldKey(lastAdded); }
         }
@@ -309,6 +317,11 @@ export async function openEditModal({ mode, name, data, dirs, family = "SDXL/Bas
         }
         function recomputePrefills() {
             if (mode !== "create") return;
+            if (activeFields.includes("trigger") && fieldState.trigger.tag === seededTriggerTag) {
+                seededTriggerTag = triggerTagFromName();
+                fieldState.trigger.tag = seededTriggerTag;
+                if (triggerTagInput) triggerTagInput.value = seededTriggerTag;
+            }
             const dn = slugPart(displayNameInput?.value);
             const serie = slugPart(serieInput?.value);
             const tags = outputLoraSlugs();
@@ -1786,6 +1799,7 @@ if (!activeFields.includes("controlnets") && fieldState.controlnets._.length > 0
                         css(partLabel, "color:#888;font-size:12px;");
                         const input = makeComfyInput(fieldState.trigger[part], hint);
                         input.addEventListener("input", () => { fieldState.trigger[part] = input.value; });
+                        if (part === "tag") triggerTagInput = input;
                         row.append(partLabel, input);
                     }
                     const hintEl = document.createElement("div");
