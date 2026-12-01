@@ -24,7 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of the n-th flake of that category in the chain. Grid items can carry
   `temp_links` and Flake Stack items can be `activatable`; those flakes join
   the generation only when a placeholder names them (#489). Img Flake Combo /
-  Stack items edit their temp links from a bottom-left button (#491).
+  Stack items edit their temp links from a bottom-left button (#491); each
+  row has a drag handle and an Edit button for the linked flake (#498).
   A Flake Stack item's options dropdown has an Activatable toggle; such items
   show a dashed border and an "A" badge (#492). Saved images bundle
   temp-linked flakes (#493). New Character flakes start with a `char` trigger

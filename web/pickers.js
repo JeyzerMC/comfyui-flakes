@@ -1,5 +1,5 @@
 import { openOverlay } from "./modal.js";
-import { css, makeButton, makeComfyInput, makeComfyValueSlider, familyFolder, renderFlakeLabel, ANIM_DIR } from "./utils.js";
+import { css, svgIcon, makeButton, makeComfyInput, makeComfyValueSlider, familyFolder, renderFlakeLabel, ANIM_DIR } from "./utils.js";
 import { getCoverUrl, getPresetCoverUrl, getVariantImageUrl, THUMB, fetchBrowse, fetchList, fetchFlake, fetchLoras, fetchCheckpoints, fetchAnimFamily, pickedImageUrl, uploadInputImage } from "./api.js";
 
 const BROWSE_TYPE_LABELS = {
@@ -871,7 +871,8 @@ tempLinksStyle.textContent = `
 [data-flake-block]:hover > .flakes-temp-links-empty { opacity:1; }`;
 document.head.appendChild(tempLinksStyle);
 
-export function makeItemTempLinksButton(entry, onChanged, family) {
+// `onEditFlake(name)` opens the flake editor and resolves to its result.
+export function makeItemTempLinksButton(entry, onChanged, family, onEditFlake) {
     const count = entry.temp_links?.length || 0;
     const btn = document.createElement("button");
     btn.textContent = count ? String(count) : "+";
@@ -880,16 +881,16 @@ export function makeItemTempLinksButton(entry, onChanged, family) {
     css(btn, "position:absolute;bottom:2px;left:2px;z-index:6;min-width:18px;height:16px;padding:0 4px;border:none;border-radius:8px;background:rgba(0,0,0,0.65);color:#cfe6ff;font-size:10px;font-weight:700;line-height:16px;cursor:pointer;");
     btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        openItemTempLinks(entry, onChanged, family);
+        openItemTempLinks(entry, onChanged, family, onEditFlake);
     });
     btn.addEventListener("mousedown", (e) => e.stopPropagation());
     btn.addEventListener("dblclick", (e) => e.stopPropagation());
     return btn;
 }
 
-// Ordered list of an item's temp links: drag reorders, ✕ removes, "+ Add
-// flake" appends one from the flake picker.
-function openItemTempLinks(entry, onChanged, family) {
+// Ordered list of an item's temp links: drag reorders, the pencil edits the
+// linked flake, ✕ removes, "+ Add flake" appends one from the flake picker.
+function openItemTempLinks(entry, onChanged, family, onEditFlake) {
     const { panel, content, footer } = openOverlay();
     css(panel, panel.style.cssText + "width:440px;");
     const infos = new Map();
@@ -925,6 +926,9 @@ function openItemTempLinks(entry, onChanged, family) {
                 changed();
             });
 
+            const handle = document.createElement("span");
+            handle.textContent = "☰";
+            css(handle, "cursor:grab;color:#666;font-size:12px;user-select:none;");
             const pos = document.createElement("div");
             pos.textContent = String(i + 1);
             pos.title = "Position in this item's list. The global #n also counts the host flake, earlier items and upstream nodes.";
@@ -937,12 +941,29 @@ function openItemTempLinks(entry, onChanged, family) {
             css(title, "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;");
             const trigger = document.createElement("div");
             css(trigger, "font-size:11px;color:#9cc4ff;white-space:nowrap;");
+            const remove = document.createElement("button");
             info(name).then(d => {
                 if (!d) {
                     title.textContent = `${name.split("/").pop()} (missing)`;
                     return;
                 }
                 title.textContent = d.title;
+                const edit = document.createElement("button");
+                edit.title = "Edit Flake";
+                edit.appendChild(svgIcon(`<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>`, 11));
+                css(edit, "width:18px;height:18px;padding:0;display:flex;align-items:center;justify-content:center;border:none;border-radius:9px;background:rgba(0,0,0,0.65);color:#fff;cursor:pointer;");
+                edit.addEventListener("click", async () => {
+                    const result = await onEditFlake(name);
+                    if (!result) return;
+                    infos.delete(name);
+                    if (result.name && result.name !== name) {
+                        links[i].name = result.name;
+                        changed();
+                    } else {
+                        render();
+                    }
+                });
+                row.insertBefore(edit, remove);
                 if (d.trigger?.category && d.trigger?.tag) {
                     trigger.textContent = `${d.trigger.category} · ${d.trigger.tag}`;
                 } else {
@@ -951,7 +972,6 @@ function openItemTempLinks(entry, onChanged, family) {
                 }
             });
 
-            const remove = document.createElement("button");
             remove.textContent = "✕";
             remove.title = "Remove temp link";
             css(remove, "width:18px;height:18px;padding:0;border:none;border-radius:9px;background:rgba(0,0,0,0.65);color:#fff;font-size:11px;line-height:18px;cursor:pointer;");
@@ -959,7 +979,7 @@ function openItemTempLinks(entry, onChanged, family) {
                 links.splice(i, 1);
                 changed();
             });
-            row.append(pos, thumb, title, trigger, remove);
+            row.append(handle, pos, thumb, title, trigger, remove);
             return row;
         });
         if (!rows.length) {

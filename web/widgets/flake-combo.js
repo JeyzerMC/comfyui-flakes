@@ -15,7 +15,7 @@ import { getGeneratingUid, newItemUid } from "../queue.js";
 // input image (#441).
 const ITEM_SIZE = { img: [90, 100], anim: [104, 128] };
 
-function makeComboBlock({ entry, idx, kind, family, isActive, isGenerating, onEdit, onRemove, onReplace, onToggleBypass, onSingleOut, onDuplicate, onEntryChanged, onDragStart, onDragOver, onDrop, onDragEnd }) {
+function makeComboBlock({ entry, idx, kind, family, isActive, isGenerating, onEdit, onRemove, onReplace, onToggleBypass, onSingleOut, onDuplicate, onEntryChanged, onEditFlake, onDragStart, onDragOver, onDrop, onDragEnd }) {
     const hasCover = !!entry.name;
     const isBypassed = !!entry.bypassed;
     const isAnim = kind === "anim";
@@ -119,7 +119,7 @@ function makeComboBlock({ entry, idx, kind, family, isActive, isGenerating, onEd
         block.appendChild(makeItemImagesButton(entry, onEntryChanged));
         makeItemImagesDropTarget(block, entry, onEntryChanged);
     } else {
-        block.appendChild(makeItemTempLinksButton(entry, onEntryChanged, family));
+        block.appendChild(makeItemTempLinksButton(entry, onEntryChanged, family, onEditFlake));
     }
 
     // Name — stacked label: name line, dimmer tag line (#297), variant suffix.
@@ -686,6 +686,7 @@ export function setupFlakeComboWidget(node, { kind = "img" } = {}) {
                 onSingleOut: handleSingleOut,
                 onDuplicate: handleDuplicate,
                 onEntryChanged: () => { writeAllFlakes(flakes); render(); },
+                onEditFlake: handleEditLinked,
                 onDragStart: (e, idx, el) => {
                     dragSrcIdx = idx;
                     Object.assign(flakeDrag, { node, entry: flakes[idx], take: () => takeDragged(idx), kind });
@@ -764,6 +765,18 @@ export function setupFlakeComboWidget(node, { kind = "img" } = {}) {
         writeAllFlakes(arr);
         render();
         flakeDrag.take();
+    }
+
+    // Edit a flake temp-linked from a grid item (#498); resolves to the modal result.
+    async function handleEditLinked(name) {
+        let data;
+        try {
+            data = await fetchFlake(name);
+        } catch (err) {
+            window.alert(`Failed to load ${name}: ${err.message || err}`);
+            return null;
+        }
+        return openEditModal({ mode: "edit", name, data, dirs: (await fetchList(getFamily(), kind)).directories, kind });
     }
 
     async function handleEdit(idx) {

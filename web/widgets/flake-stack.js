@@ -22,7 +22,7 @@ function appendLoraTags(baseName, data, variant) {
 // input image (#441).
 const ITEM_SIZE = { img: [90, 100], anim: [104, 128] };
 
-function makeBlock({ entry, idx, kind, family, onEdit, onRemove, onReplace, onToggleBypass, onDuplicate, onEntryChanged, onDragStart, onDragOver, onDrop, onDragEnd }) {
+function makeBlock({ entry, idx, kind, family, onEdit, onRemove, onReplace, onToggleBypass, onDuplicate, onEntryChanged, onEditFlake, onDragStart, onDragOver, onDrop, onDragEnd }) {
     const isDefault = !!entry.inline;
     const isBypassed = !!entry.bypassed;
     // Bypass wins over Activatable (#492).
@@ -126,7 +126,7 @@ function makeBlock({ entry, idx, kind, family, onEdit, onRemove, onReplace, onTo
         block.appendChild(makeItemImagesButton(entry, onEntryChanged));
         makeItemImagesDropTarget(block, entry, onEntryChanged);
     } else if (!isDefault) {
-        block.appendChild(makeItemTempLinksButton(entry, onEntryChanged, family));
+        block.appendChild(makeItemTempLinksButton(entry, onEntryChanged, family, onEditFlake));
     }
 
     // Name — stacked label: name line, dimmer tag line (#297), variant suffix.
@@ -712,6 +712,7 @@ export function setupFlakeWidget(node, { kind = "img" } = {}) {
                 onToggleBypass: handleToggleBypass,
                 onDuplicate: handleDuplicate,
                 onEntryChanged: () => { writeEntries(entries); render(); },
+                onEditFlake: handleEditLinked,
                 onDragStart: (e, idx, el) => {
                     dragSrcIdx = idx;
                     Object.assign(flakeDrag, { node, entry: entries[idx], take: () => takeDragged(idx), kind });
@@ -783,6 +784,18 @@ export function setupFlakeWidget(node, { kind = "img" } = {}) {
         writeEntries(arr);
         render();
         flakeDrag.take();
+    }
+
+    // Edit a flake temp-linked from a grid item (#498); resolves to the modal result.
+    async function handleEditLinked(name) {
+        let data;
+        try {
+            data = await fetchFlake(name);
+        } catch (err) {
+            window.alert(`Failed to load ${name}: ${err.message || err}`);
+            return null;
+        }
+        return openEditModal({ mode: "edit", name, data, dirs: (await fetchList(getFamily(), kind)).directories, kind });
     }
 
     async function handleEdit(idx) {
