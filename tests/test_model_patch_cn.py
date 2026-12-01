@@ -1,5 +1,6 @@
-"""Tests for model-patch ControlNets: Anima LLLite and Z-Image Fun (#365), and
-Anima VACE routed to the ComfyUI-Advanced-ControlNet-Anima fork (#378).
+"""Tests for model-patch ControlNets: Anima LLLite and Z-Image Fun (#365),
+Anima VACE routed to the ComfyUI-Advanced-ControlNet-Anima fork (#378), and
+MOSS-Image depth through the color/depth adapter (#496).
 
 Stubs the ComfyUI runtime (including ``comfy_extras.nodes_model_patch``) and
 loads the sources under a synthetic package, matching test_preset_loader.py.
@@ -19,18 +20,20 @@ import types
 
 PKG = "flakes_under_test_patch_cn"
 
-FILES = {"controlnet": [], "model_patches": []}
+FILES = {"controlnet": [], "model_patches": [], "loras": []}
 MTIMES = {}
 HEADERS = {}
 NODE_MAPPINGS = {}
 CALLS = {"patch_load": [], "lllite": [], "zimage": [], "cn_load": [], "cn_apply": [],
-         "acn_load": [], "acn_apply": []}
+         "acn_load": [], "acn_apply": [], "lora_load": [], "moss": []}
 
 ACN_PKG = "fake_acn.adv_control"
 
 
 class FakeModel(str):
     """A MODEL stand-in that compares by name; flow-model sigmas = 1 - percent."""
+
+    patches = {}
 
     def get_model_object(self, name):
         assert name == "model_sampling"
@@ -123,7 +126,14 @@ def _stub_externals():
     nodes.EmptyLatentImage = EmptyLatentImage
     nodes.ControlNetLoader = ControlNetLoader
     nodes.ControlNetApplyAdvanced = ControlNetApplyAdvanced
-    nodes.LoraLoader = type("LoraLoader", (), {})
+    class LoraLoader:
+        def load_lora(self, model, clip, lora_name, strength_model, strength_clip):
+            CALLS["lora_load"].append((model, clip, lora_name, strength_model, strength_clip))
+            patched = FakeModel(f"{model}+{lora_name}")
+            patched.patches = {"diffusion_model.video_embedder.weight": [lora_name]}
+            return (patched, clip)
+
+    nodes.LoraLoader = LoraLoader
     nodes.NODE_CLASS_MAPPINGS = NODE_MAPPINGS
     sys.modules["nodes"] = nodes
 
@@ -150,6 +160,18 @@ def _stub_externals():
     extras.nodes_model_patch = nmp
     sys.modules["comfy_extras"] = extras
     sys.modules["comfy_extras.nodes_model_patch"] = nmp
+
+    class MOSSImageControl:
+        @classmethod
+        def execute(cls, positive, negative, vae, color_map=None, depth_map=None, strength=1.0,
+                    start_percent=0.0, end_percent=1.0):
+            CALLS["moss"].append((vae, color_map, depth_map, strength, start_percent, end_percent))
+            return types.SimpleNamespace(result=(positive + [["DEPTH", {}]], negative + [["DEPTH", {}]]))
+
+    nmi = types.ModuleType("comfy_extras.nodes_moss_image")
+    nmi.MOSSImageControl = MOSSImageControl
+    extras.nodes_moss_image = nmi
+    sys.modules["comfy_extras.nodes_moss_image"] = nmi
 
 
 _stub_externals()
@@ -199,11 +221,11 @@ def _cn(cn_type="depth", **kw):
     return flake_io.ControlNetEntry(**base)
 
 
-def _run(model_family, *flake_cns, upstream_family=None):
+def _run(model_family, *flake_cns, upstream_family=None, base_model=None):
     flakes = {f"f{i}": flake_io.Flake(name=f"f{i}", controlnets=list(cns)) for i, cns in enumerate(flake_cns)}
     flake_io.resolve = lambda e: flakes[e["name"]]
     flake_data = (
-        (FakeModel("BASE_MODEL"), "CLIP", "VAE"),
+        (base_model or FakeModel("BASE_MODEL"), "CLIP", "VAE"),
         ([["P", {}]], [["N", {}]], {"samples": "l"}, 1024, 1024, "", "", {"stems": [], "model_family": upstream_family}),
         (30, 4.0, "euler", "simple", 1.0),
     )
@@ -447,6 +469,72 @@ def test_anima_patch_logs_file_kind_and_sigma_range():
         f"[flakes] Anima vace {VACE_FILE} image=pose_a fit=1024x1024 "
         "strength=0.80 start=0.10 end=0.90 sigma=0.900..0.100",
     ]
+
+
+MOSS_ADAPTER = "moss/moss_image_color_depth_control_bf16.safetensors"
+
+
+def test_moss_depth_loads_adapter_and_sets_depth_map():
+    _reset()
+    FILES["loras"] += ["style.safetensors", MOSS_ADAPTER]
+    (model, _clip, vae), gen, _ = _run("MOSS/Image", [_cn("depth")])
+    assert model == f"BASE_MODEL+{MOSS_ADAPTER}"
+    assert CALLS["lora_load"] == [("BASE_MODEL", None, MOSS_ADAPTER, 1.0, 0)]
+    assert CALLS["moss"] == [("VAE", None, "IMG(pose_a)@1024x1024", 0.8, 0.1, 0.9)]
+    assert gen[0][-1] == ["DEPTH", {}] and gen[1][-1] == ["DEPTH", {}]
+    assert not CALLS["cn_load"] and not CALLS["patch_load"]
+
+
+def test_moss_adapter_loads_once_for_several_entries():
+    _reset()
+    FILES["loras"].append(MOSS_ADAPTER)
+    out = _run("MOSS/Image", [_cn("depth")], [_cn("depth", image_name="pose_b", strength=0.5)])
+    assert out[0][0] == f"BASE_MODEL+{MOSS_ADAPTER}"
+    assert len(CALLS["lora_load"]) == 1
+    assert [c[2] for c in CALLS["moss"]] == ["IMG(pose_a)@1024x1024", "IMG(pose_b)@1024x1024"]
+
+
+def test_moss_adapter_not_reloaded_on_patched_upstream_model():
+    # An upstream Flake node already put the adapter on the model.
+    _reset()
+    FILES["loras"].append(MOSS_ADAPTER)
+    upstream = FakeModel("UPSTREAM")
+    upstream.patches = {"diffusion_model.video_embedder.weight": [MOSS_ADAPTER]}
+    out = _run("MOSS/Image", [_cn("depth")], base_model=upstream)
+    assert out[0][0] == "UPSTREAM"
+    assert not CALLS["lora_load"]
+    assert len(CALLS["moss"]) == 1
+
+
+def test_moss_explicit_model_wins_and_stale_model_falls_back():
+    _reset()
+    FILES["loras"] += [MOSS_ADAPTER, "other_depth_adapter.safetensors"]
+    _run("MOSS/Image", [_cn("depth", model_name="other_depth_adapter.safetensors")])
+    assert CALLS["lora_load"][0][2] == "other_depth_adapter.safetensors"
+    CALLS["lora_load"].clear()
+    # A common flake loaded with the SDXL inferred name.
+    _run("MOSS/Image", [_cn("depth", model_name="controlnet_depth_sdxl")])
+    assert CALLS["lora_load"][0][2] == MOSS_ADAPTER
+
+
+def test_moss_missing_adapter_names_file_and_folder():
+    _reset()
+    FILES["loras"].append("style.safetensors")
+    try:
+        _run("MOSS/Image", [_cn("depth")])
+    except FileNotFoundError as exc:
+        assert "moss_image_color_depth_control" in str(exc) and "models/loras/" in str(exc)
+    else:
+        raise AssertionError("expected FileNotFoundError")
+    assert not CALLS["lora_load"] and not CALLS["moss"]
+
+
+def test_moss_zero_strength_is_skipped():
+    _reset()
+    FILES["loras"].append(MOSS_ADAPTER)
+    out = _run("MOSS/Image", [_cn("depth", strength=0)])
+    assert out[0][0] == "BASE_MODEL"
+    assert not CALLS["lora_load"] and not CALLS["moss"]
 
 
 if __name__ == "__main__":

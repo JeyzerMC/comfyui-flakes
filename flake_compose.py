@@ -146,6 +146,36 @@ def apply_model_patch_cn(cn_kind: str, model: Any, vae: Any, model_patch: Any, i
     return ZImageFunControlnet().diffsynth_controlnet(model, model_patch, vae, image=image, strength=strength)[0]
 
 
+def moss_adapter_choice(model_name: str) -> tuple[str, str] | None:
+    """The MOSS-Image control adapter an explicit ``model_name`` names in
+    models/loras/ (#496), as ``(file, "adapter")``. None lets the type pick
+    the default stem."""
+    loras = folder_paths.get_filename_list("loras")
+    name = model_name if model_name in loras else flake_io.resolve_cn_model_name(model_name, "moss", "loras")
+    return (name, "adapter") if name in loras else None
+
+
+def apply_moss_control(model: Any, positive: Any, negative: Any, vae: Any, adapter: str, image: torch.Tensor,
+                       strength: float, start_percent: float, end_percent: float) -> tuple[Any, Any, Any]:
+    """MOSS-Image depth control (#496): the color/depth adapter widens the
+    model's video_embedder and MOSSImageControl puts the depth latent on the
+    conditioning, so the last entry's depth wins. Loading the adapter twice
+    would stack its LoRA deltas, so a model whose video_embedder is already
+    patched (an earlier entry or an upstream Flake node) keeps it."""
+    from comfy_extras.nodes_moss_image import MOSSImageControl
+
+    if adapter not in folder_paths.get_filename_list("loras"):
+        raise FileNotFoundError(
+            f"MOSS-Image control adapter '{adapter}' not found in models/loras/. "
+            f"Place it there or pick the file in the ControlNet entry's model field."
+        )
+    if "diffusion_model.video_embedder.weight" not in model.patches:
+        model = LoraLoader().load_lora(model, None, adapter, 1.0, 0)[0]
+    positive, negative = MOSSImageControl.execute(positive, negative, vae, depth_map=image, strength=strength,
+                                                  start_percent=start_percent, end_percent=end_percent).result
+    return model, positive, negative
+
+
 def _in_anima_folder(name: str, category: str) -> bool:
     return name.replace("\\", "/").lower().startswith("anima/") and name in folder_paths.get_filename_list(category)
 

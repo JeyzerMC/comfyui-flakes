@@ -297,8 +297,11 @@ async def _list_loras(_request: web.Request) -> web.Response:
 @routes.get("/flakes/cn_models")
 async def _list_cn_models(request: web.Request) -> web.Response:
     """ControlNet files a flake's CN entry can name as ``model`` for a family:
-    Anima LLLite patches and VACE files (#381). Other families pick by type."""
+    Anima LLLite patches and VACE files (#381), any LoRA as the MOSS-Image
+    color/depth adapter (#496). Other families pick by type."""
     family = flake_families.get(request.query.get("family"))
+    if family is not None and family.cn_kind == "moss_control":
+        return web.json_response({"models": [{"name": n, "kind": "adapter"} for n in folder_paths.get_filename_list("loras")]})
     if family is None or family.cn_kind != "anima_lllite":
         return web.json_response({"models": []})
     try:

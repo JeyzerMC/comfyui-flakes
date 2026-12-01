@@ -606,7 +606,7 @@ class FlakeStack:
 
         from .flake_compose import (
             _load_cn_image, _fit_cn_image, anima_cn_choice, apply_anima_vace, apply_loras, apply_model_patch_cn,
-            carry_schedules, encode_scheduled_prompts, load_cn_patch,
+            apply_moss_control, carry_schedules, encode_scheduled_prompts, load_cn_patch, moss_adapter_choice,
         )
 
         # --- Apply LoRAs --------------------------------------------------------
@@ -678,8 +678,14 @@ class FlakeStack:
                     continue
                 # An Anima entry whose model resolves to an LLLite patch or a
                 # VACE file (fork route, #378) uses that file; otherwise the
-                # type picks the LLLite file (#381).
-                picked = anima_cn_choice(cn.model_name) if cn_kind == "anima_lllite" else None
+                # type picks the LLLite file (#381). A MOSS entry's model
+                # likewise picks the adapter in models/loras/ (#496).
+                if cn_kind == "anima_lllite":
+                    picked = anima_cn_choice(cn.model_name)
+                elif cn_kind == "moss_control":
+                    picked = moss_adapter_choice(cn.model_name)
+                else:
+                    picked = None
                 vace_name = picked[0] if picked and picked[1] == "vace" else None
                 model_name = cn.model_name
                 if cn.type and not picked:
@@ -705,6 +711,11 @@ class FlakeStack:
                         cn_model_cache[cn_resolved] = cn_loader.load_controlnet(cn_resolved)[0]
                     positive_cond, negative_cond = cn_apply.apply_controlnet(
                         positive_cond, negative_cond, cn_model_cache[cn_resolved], image,
+                        cn.strength, cn.start_percent, cn.end_percent,
+                    )
+                elif cn_kind == "moss_control":
+                    model, positive_cond, negative_cond = apply_moss_control(
+                        model, positive_cond, negative_cond, vae, cn_resolved, image,
                         cn.strength, cn.start_percent, cn.end_percent,
                     )
                 else:

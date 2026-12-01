@@ -62,7 +62,9 @@ class FamilySpec:
     # ControlNetLoader/ControlNetApplyAdvanced on the conditioning. The other
     # kinds are model patches loaded from models/model_patches/ that hook the
     # MODEL instead: "anima_lllite" (ControlNet-LLLite, AnimaLLLiteApply) and
-    # "zimage_fun" (Fun ControlNet Union, ZImageFunControlnet).
+    # "zimage_fun" (Fun ControlNet Union, ZImageFunControlnet). "moss_control"
+    # is the MOSS-Image color/depth adapter: a LoRA from models/loras/ plus
+    # MOSSImageControl on the conditioning.
     cn_kind: str = "controlnet"
 
     # Per-type filename stems that replace the ``controlnet_<type>_<suffix>``
@@ -112,7 +114,9 @@ class FamilySpec:
     @property
     def cn_category(self) -> str:
         """``folder_paths`` category the family's ControlNet files live in."""
-        return "controlnet" if self.cn_kind == "controlnet" else "model_patches"
+        if self.cn_kind == "controlnet":
+            return "controlnet"
+        return "loras" if self.cn_kind == "moss_control" else "model_patches"
 
 
 # Generation metadata for the non-SDXL families is taken from the workflow
@@ -163,7 +167,10 @@ FAMILIES: tuple[FamilySpec, ...] = (
                supports_clip_skip=False, default_shift=1.15),
     # MOSS-Image: Qwen3.5-9B encoder (CLIPType.MOSS_IMAGE), flux2-vae_small.
     # Base and SFT share LoRAs. No shift: the model's built-in 5.0 applies.
+    # Depth control goes through the color/depth adapter; the stem is a guess at
+    # its name, the CN entry's model field picks any file in models/loras/.
     FamilySpec("MOSS/Image", "moss", cn_suffix="moss", cn_subfolder="moss",
+               cn_kind="moss_control", cn_names=(("depth", "moss_image_color_depth_control"),),
                clip_type="MOSS_IMAGE", steps=25, cfg=2.5, sampler="er_sde",
                scheduler="simple", width=1024, height=1024,
                supports_clip_skip=False),

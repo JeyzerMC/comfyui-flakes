@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   temp-linked flakes (#493).
 - **MOSS/Image** model family (folder `moss`): the `moss_image` text encoder
   and the template's 25 steps, cfg 2.5, er_sde / simple at 1024x1024 (#495).
+- MOSS/Image depth ControlNet entries: the color/depth adapter from
+  `models/loras/` (default `moss_image_color_depth_control`, or the file picked
+  in the entry's Model dropdown) is loaded once on the model, and
+  MOSS-Image Color/Depth Control applies the image as the depth map (#496).
 
 ## [0.2.0] - 2026-10-19
 

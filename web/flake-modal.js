@@ -529,9 +529,10 @@ export async function openEditModal({ mode, name, data, dirs, family = "SDXL/Bas
             return { type: "depth", image: "", strength: 0.7, start_percent: 0, end_percent: 0.3, resolution_from_image: true, ...(vace ? { model: vace.name } : {}) };
         }
 
-        // Families that list pickable files (Anima: LLLite patches + VACE, #381)
-        // swap the read-only model label for a "Model" dropdown. Empty = Auto:
-        // the type picks the file.
+        // Families that list pickable files (Anima: LLLite patches + VACE, #381;
+        // MOSS: its color/depth adapter among the LoRAs, #496) swap the
+        // read-only model label for a "Model" dropdown. Empty = Auto: the type
+        // picks the file.
         function attachCnModelPicker(cn, label) {
             fetchCnModels(currentFamily).then((files) => {
                 if (!files.length) return;
@@ -542,7 +543,7 @@ export async function openEditModal({ mode, name, data, dirs, family = "SDXL/Bas
                 }
                 if (cn.model && !files.some(f => f.name === cn.model)) opts.push({ value: cn.model, label: `${cn.model} (not found)` });
                 const dd = makeComfyDropdown(opts, cn.model || "");
-                dd.element.title = "ControlNet model file. Auto uses the LLLite file for the type.";
+                dd.element.title = "ControlNet model file. Auto uses the family's file for the type.";
                 dd.element.addEventListener("change", () => {
                     if (dd.element.value) cn.model = dd.element.value;
                     else delete cn.model;

@@ -156,6 +156,8 @@ def test_cn_kind_and_category():
     for spec in F.FAMILIES:
         if spec.folder in _PATCH_CN_FOLDERS:
             assert spec.cn_category == "model_patches"
+        elif spec.folder == "moss":
+            assert (spec.cn_kind, spec.cn_category) == ("moss_control", "loras")
         else:
             assert spec.cn_kind == "controlnet"
             assert spec.cn_category == "controlnet"
