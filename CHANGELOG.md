@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A Flake Stack item's options dropdown has an Activatable toggle; such items
   show a dashed border and an "A" badge (#492). Saved images bundle
   temp-linked flakes (#493).
+- **MOSS/Image** model family (folder `moss`): the `moss_image` text encoder
+  and the template's 25 steps, cfg 2.5, er_sde / simple at 1024x1024 (#495).
 
 ## [0.2.0] - 2026-10-19
 

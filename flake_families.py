@@ -117,7 +117,7 @@ class FamilySpec:
 
 # Generation metadata for the non-SDXL families is taken from the workflow
 # templates ComfyUI ships (comfyui_workflow_templates_json): image_anima_base_v1,
-# image_krea2_turbo_t2i and image_z_image_turbo. They are the reference graphs —
+# image_krea2_turbo_t2i, image_z_image_turbo and image_moss_image_t2i. They are the reference graphs —
 # if a default here disagrees with a template, the template wins.
 _ZIMAGE_FUN_UNION = "Z-Image-Turbo-Fun-Controlnet-Union"
 
@@ -161,6 +161,12 @@ FAMILIES: tuple[FamilySpec, ...] = (
                clip_type="KREA2", steps=8, cfg=1.0, sampler="euler",
                scheduler="simple", width=1024, height=1024,
                supports_clip_skip=False, default_shift=1.15),
+    # MOSS-Image: Qwen3.5-9B encoder (CLIPType.MOSS_IMAGE), flux2-vae_small.
+    # Base and SFT share LoRAs. No shift: the model's built-in 5.0 applies.
+    FamilySpec("MOSS/Image", "moss", cn_suffix="moss", cn_subfolder="moss",
+               clip_type="MOSS_IMAGE", steps=25, cfg=2.5, sampler="er_sde",
+               scheduler="simple", width=1024, height=1024,
+               supports_clip_skip=False),
     FamilySpec("Flux/Klein", "flux_klein", cn_suffix="flux", cn_subfolder="flux"),
     FamilySpec("Common", "common", cn_suffix="sdxl", cn_subfolder="sdxl", selectable=False),
 )

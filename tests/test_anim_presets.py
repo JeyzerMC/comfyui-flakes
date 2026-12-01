@@ -355,15 +355,15 @@ def test_new_image_family_saves_lists_and_infers_controlnets():
     # A family nothing special-cases gets its own img/<folder>/ (#470).
     with _roots() as (root, presets):
         hero = fio.save_flake("hero", {}, family="SDXL/Illustrious")
-        moss = fio.save_flake("chars/fern", {"controlnets": [{"type": "depth"}]}, family="Moss")
+        hidream = fio.save_flake("chars/fern", {"controlnets": [{"type": "depth"}]}, family="Hidream")
         shared = fio.save_flake("style", {}, family="Common")
-        preset = fio.save_preset("base", {}, family="moss")
-        assert (hero, moss, shared) == ("img/illustrious/hero", "img/moss/chars/fern", "img/common/style")
-        assert preset == "img/moss/base"
-        assert fio.list_flakes(family="moss") == [shared, moss]
-        assert fio.list_flakes(family="Moss") == [shared, moss]
+        preset = fio.save_preset("base", {}, family="hidream")
+        assert (hero, hidream, shared) == ("img/illustrious/hero", "img/hidream/chars/fern", "img/common/style")
+        assert preset == "img/hidream/base"
+        assert fio.list_flakes(family="hidream") == [shared, hidream]
+        assert fio.list_flakes(family="Hidream") == [shared, hidream]
         assert fio.list_flakes(family="anima") == [shared]
-        assert hero in fio.list_flakes(family="SDXL/Illustrious") and moss not in fio.list_flakes(family="SDXL/Illustrious")
-        assert fio.list_presets(family="Moss") == [preset]
-        assert fio.load_flake(moss).controlnets[0].model_name == "controlnet_depth_moss"
-        assert fio.list_family_folders() == ["common", "illustrious", "moss"]
+        assert hero in fio.list_flakes(family="SDXL/Illustrious") and hidream not in fio.list_flakes(family="SDXL/Illustrious")
+        assert fio.list_presets(family="Hidream") == [preset]
+        assert fio.load_flake(hidream).controlnets[0].model_name == "controlnet_depth_hidream"
+        assert fio.list_family_folders() == ["common", "hidream", "illustrious"]

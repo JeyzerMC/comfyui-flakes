@@ -87,8 +87,8 @@ _PRE_REFACTOR_MODEL_FAMILIES = [
 ]
 
 # Families added after the refactor; excluded when comparing against the pins.
-_ADDED_LABELS = {"Krea2/Turbo"}
-_ADDED_FOLDERS = {"krea2"}
+_ADDED_LABELS = {"Krea2/Turbo", "MOSS/Image"}
+_ADDED_FOLDERS = {"krea2", "moss"}
 
 # Families whose ControlNets are model patches with their own names (#363).
 _PATCH_CN_FOLDERS = {"zib", "zit", "anima"}
@@ -208,21 +208,21 @@ def test_get_matches_labels_and_folders_in_any_case():
 
 
 def test_unregistered_values_are_new_families_with_defaults():
-    moss = F.get(" Moss ")
-    assert (moss.label, moss.folder, moss.cn_subfolder, moss.cn_kind) == ("Moss", "moss", "moss", "controlnet")
-    assert moss.cn_models["depth"] == "controlnet_depth_moss"
-    assert moss.compat == {"common", "moss"}
-    assert moss.selectable
+    new = F.get(" Hidream ")
+    assert (new.label, new.folder, new.cn_subfolder, new.cn_kind) == ("Hidream", "hidream", "hidream", "controlnet")
+    assert new.cn_models["depth"] == "controlnet_depth_hidream"
+    assert new.compat == {"common", "hidream"}
+    assert new.selectable
     defaults = F.FamilySpec("x", "x", cn_suffix="x", cn_subfolder="x")
-    assert (moss.clip_type, moss.steps, moss.cfg, moss.width, moss.supports_clip_skip, moss.default_shift) == (
+    assert (new.clip_type, new.steps, new.cfg, new.width, new.supports_clip_skip, new.default_shift) == (
         defaults.clip_type, defaults.steps, defaults.cfg, defaults.width, defaults.supports_clip_skip, None)
-    assert F.get("moss").folder == "moss"
-    assert F.get("Moss/Base").folder == "moss_base"
+    assert F.get("hidream").folder == "hidream"
+    assert F.get("Hidream/Dev").folder == "hidream_dev"
     # No partial aliases: a label segment is not a family.
     assert F.get("zimage").folder == "zimage"
     # A value whose slug is a registered folder is that family.
     assert F.get("Flux Klein") is F.get("Flux/Klein")
-    assert F.from_folder("moss").label == "moss"
+    assert F.from_folder("hidream").label == "hidream"
 
 
 def test_value_without_folder_name_is_rejected():
@@ -271,6 +271,20 @@ def test_krea2_is_registered_and_selectable():
     assert spec.cn_subfolder == "krea2"
     assert CN_MODEL_MAP["krea2"]["depth"] == "controlnet_depth_krea2"
     assert "Krea2/Turbo" in MODEL_FAMILIES
+
+
+def test_moss_image_matches_shipped_template():
+    # image_moss_image_t2i: CLIPLoader type moss_image, KSampler 25 / 2.5 /
+    # er_sde / simple at 1024x1024, no shift node (the model's 5.0 applies).
+    spec = F.get("MOSS/Image")
+    assert (spec.folder, spec.cn_subfolder) == ("moss", "moss")
+    assert (spec.clip_type, spec.steps, spec.cfg, spec.sampler, spec.scheduler) == (
+        "MOSS_IMAGE", 25, 2.5, "er_sde", "simple")
+    assert (spec.width, spec.height) == (1024, 1024)
+    assert spec.supports_clip_skip is False
+    assert spec.default_shift is None
+    assert F.get("moss") is spec
+    assert "MOSS/Image" in MODEL_FAMILIES
 
 
 def test_duplicate_folder_is_rejected():
