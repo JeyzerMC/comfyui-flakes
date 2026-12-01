@@ -155,25 +155,28 @@ def moss_adapter_choice(model_name: str) -> tuple[str, str] | None:
     return (name, "adapter") if name in loras else None
 
 
-def apply_moss_control(model: Any, positive: Any, negative: Any, vae: Any, adapter: str, image: torch.Tensor,
-                       strength: float, start_percent: float, end_percent: float) -> tuple[Any, Any, Any]:
-    """MOSS-Image depth control (#496): the color/depth adapter widens the
-    model's video_embedder and MOSSImageControl puts the depth latent on the
-    conditioning, so the last entry's depth wins. Loading the adapter twice
-    would stack its LoRA deltas, so a model whose video_embedder is already
-    patched (an earlier entry or an upstream Flake node) keeps it."""
-    from comfy_extras.nodes_moss_image import MOSSImageControl
-
+def load_moss_adapter(model: Any, adapter: str) -> Any:
+    """Put the MOSS-Image color/depth adapter (#496) on the model. Loading it
+    twice would stack its LoRA deltas, so a model whose video_embedder is
+    already patched (an earlier entry or an upstream Flake node) keeps it."""
     if adapter not in folder_paths.get_filename_list("loras"):
         raise FileNotFoundError(
             f"MOSS-Image control adapter '{adapter}' not found in models/loras/. "
             f"Place it there or pick the file in the ControlNet entry's model field."
         )
-    if "diffusion_model.video_embedder.weight" not in model.patches:
-        model = LoraLoader().load_lora(model, None, adapter, 1.0, 0)[0]
-    positive, negative = MOSSImageControl.execute(positive, negative, vae, depth_map=image, strength=strength,
-                                                  start_percent=start_percent, end_percent=end_percent).result
-    return model, positive, negative
+    if "diffusion_model.video_embedder.weight" in model.patches:
+        return model
+    return LoraLoader().load_lora(model, None, adapter, 1.0, 0)[0]
+
+
+def apply_moss_depth(positive: Any, negative: Any, vae: Any, moss_depth: tuple) -> tuple[Any, Any]:
+    """Put a recorded ``(image, strength, start, end)`` MOSS depth (#496) on the
+    final conditioning with MOSSImageControl."""
+    from comfy_extras.nodes_moss_image import MOSSImageControl
+
+    image, strength, start_percent, end_percent = moss_depth
+    return MOSSImageControl.execute(positive, negative, vae, depth_map=image, strength=strength,
+                                    start_percent=start_percent, end_percent=end_percent).result
 
 
 def _in_anima_folder(name: str, category: str) -> bool:

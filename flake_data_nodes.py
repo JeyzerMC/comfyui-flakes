@@ -85,6 +85,10 @@ def _split_flake_data(flake_data):
             generation_data[7].get("preset", ""),
             generation_data[7].get("stems", []),
         )
+        # MOSS depth recorded by the Flake nodes (#496), applied once to the
+        # final conds so every sampling path gets it.
+        if "moss_depth" in generation_data[7]:
+            positive, negative = flake_compose.apply_moss_depth(positive, negative, vae, generation_data[7]["moss_depth"])
     else:
         filename_prefix = ""
     steps, cfg, sampler_name, scheduler, denoise = sampling_preset

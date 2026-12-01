@@ -17,6 +17,7 @@ export const FAMILY_FOLDERS = {
     "ZImage/Turbo": "zit",
     "Anima/Base": "anima",
     "Krea2/Turbo": "krea2",
+    "MOSS/Image": "moss",
     "Flux/Klein": "flux_klein",
     "Common": "common",
 };

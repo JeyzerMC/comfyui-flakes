@@ -606,7 +606,7 @@ class FlakeStack:
 
         from .flake_compose import (
             _load_cn_image, _fit_cn_image, anima_cn_choice, apply_anima_vace, apply_loras, apply_model_patch_cn,
-            apply_moss_control, carry_schedules, encode_scheduled_prompts, load_cn_patch, moss_adapter_choice,
+            carry_schedules, encode_scheduled_prompts, load_cn_patch, load_moss_adapter, moss_adapter_choice,
         )
 
         # --- Apply LoRAs --------------------------------------------------------
@@ -714,10 +714,12 @@ class FlakeStack:
                         cn.strength, cn.start_percent, cn.end_percent,
                     )
                 elif cn_kind == "moss_control":
-                    model, positive_cond, negative_cond = apply_moss_control(
-                        model, positive_cond, negative_cond, vae, cn_resolved, image,
-                        cn.strength, cn.start_percent, cn.end_percent,
-                    )
+                    # The depth goes on the conds only when the chain is split
+                    # (flake_data_nodes): MOSSImageControl time-ranges every
+                    # entry, which a downstream re-encode would carry as a
+                    # scheduled prompt. The last entry's depth wins.
+                    model = load_moss_adapter(model, cn_resolved)
+                    filename_state["moss_depth"] = (image, cn.strength, cn.start_percent, cn.end_percent)
                 else:
                     model = apply_model_patch_cn(
                         cn_kind, model, vae, load_cn_patch(cn_resolved), image,
