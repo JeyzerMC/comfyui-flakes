@@ -1811,8 +1811,6 @@ if (!activeFields.includes("controlnets") && fieldState.controlnets._.length > 0
         const addFieldBtn = makeSmallButton("+ Add field");
         btnRow.appendChild(addFieldBtn);
 
-        const fieldMenu = document.createElement("div");
-        css(fieldMenu, "display:none;flex-direction:column;gap:2px;background:#1e1e1e;border:1px solid #444;border-radius:4px;padding:4px;box-shadow:0 4px 12px rgba(0,0,0,0.5);position:fixed;z-index:10000;");
         const fieldTypes = [
             { key: "prompt", label: "Prompts" },
             { key: "resolution", label: "Resolution override" },
@@ -1824,72 +1822,44 @@ if (!activeFields.includes("controlnets") && fieldState.controlnets._.length > 0
             { key: "toggler", label: "Toggler" },
             { key: "trigger", label: "Trigger" },
         ];
-        for (const ft of fieldTypes) {
-            const item = document.createElement("button");
-            item.textContent = ft.label;
-            css(item, "text-align:left;padding:4px 8px;background:#2a2a2a;color:#ddd;border:1px solid #444;border-radius:3px;cursor:pointer;font-size:12px;");
-            item.addEventListener("click", async () => {
-                fieldMenu.style.display = "none";
-                if (activeFields.includes(ft.key)) {
-                    scrollToFieldKey(ft.key);
-                    return;
-                }
-                activeFields.push(ft.key);
-                if (ft.key === "lora") fieldState.loras = [{ name: "", url: "", path: "", strength: 1.0, _editing: true }];
-                if (ft.key === "prompt") fieldState.prompts = [{}];
-                if (ft.key === "resolution") fieldState.resolution = [1024, 1024];
-                if (ft.key === "controlnets") fieldState.controlnets._ = [await newCn()];
-                if (ft.key === "variants") fieldState.variants = { Default: { Default: {} } };
-                if (ft.key === "flake_link") fieldState.flake_links = [];
-                if (ft.key === "prompt_options") fieldState.prompt_options = [{ name: "", positive: "" }];
-                renderFields();
+        async function addField(ft) {
+            if (activeFields.includes(ft.key)) {
                 scrollToFieldKey(ft.key);
-                // Preserve the old quick-add conveniences now that the standalone
-                // buttons are gone (#330): auto-open the CN file picker (#319) and
-                // the Load-existing-flake popup (#320).
-                if (ft.key === "controlnets") {
-                    const imgBox = optionalBox.querySelector('[data-field-key="controlnets"] [data-cn-main-img]');
-                    if (imgBox) imgBox.click();
-                } else if (ft.key === "flake_link") {
-                    const target = await pickFlakeTarget(currentFamily, name, kind);
-                    if (target) {
-                        fieldState.flake_links.push({ target, variant: {}, lora_strengths: [] });
-                        renderFields();
-                        scrollToFieldKey("flake_link");
-                    }
+                return;
+            }
+            activeFields.push(ft.key);
+            if (ft.key === "lora") fieldState.loras = [{ name: "", url: "", path: "", strength: 1.0, _editing: true }];
+            if (ft.key === "prompt") fieldState.prompts = [{}];
+            if (ft.key === "resolution") fieldState.resolution = [1024, 1024];
+            if (ft.key === "controlnets") fieldState.controlnets._ = [await newCn()];
+            if (ft.key === "variants") fieldState.variants = { Default: { Default: {} } };
+            if (ft.key === "flake_link") fieldState.flake_links = [];
+            if (ft.key === "prompt_options") fieldState.prompt_options = [{ name: "", positive: "" }];
+            renderFields();
+            scrollToFieldKey(ft.key);
+            // Preserve the old quick-add conveniences now that the standalone
+            // buttons are gone (#330): auto-open the CN file picker (#319) and
+            // the Load-existing-flake popup (#320).
+            if (ft.key === "controlnets") {
+                const imgBox = optionalBox.querySelector('[data-field-key="controlnets"] [data-cn-main-img]');
+                if (imgBox) imgBox.click();
+            } else if (ft.key === "flake_link") {
+                const target = await pickFlakeTarget(currentFamily, name, kind);
+                if (target) {
+                    fieldState.flake_links.push({ target, variant: {}, lora_strengths: [] });
+                    renderFields();
+                    scrollToFieldKey("flake_link");
                 }
-            });
-            fieldMenu.appendChild(item);
+            }
         }
-        document.body.appendChild(fieldMenu);
 
         addFieldBtn.addEventListener("mousedown", (e) => e.stopPropagation());
         addFieldBtn.addEventListener("dblclick", (e) => e.stopPropagation());
         addFieldBtn.addEventListener("click", (e) => {
             e.stopPropagation();
             e.preventDefault();
-            const showing = fieldMenu.style.display === "flex";
-            if (showing) {
-                fieldMenu.style.display = "none";
-            } else {
-                const rect = addFieldBtn.getBoundingClientRect();
-                fieldMenu.style.left = `${rect.left}px`;
-                fieldMenu.style.top = `${rect.bottom + 4}px`;
-                fieldMenu.style.display = "flex";
-            }
+            openFieldMenu(addFieldBtn, fieldTypes.map(ft => ({ label: ft.label, onClick: () => addField(ft) })));
         });
-        // Hide menu on click outside
-        function onDocClick(e) {
-            if (e.target !== addFieldBtn && !fieldMenu.contains(e.target)) {
-                fieldMenu.style.display = "none";
-            }
-        }
-        document.addEventListener("click", onDocClick);
-        handlers.onClose = ((prev) => (v) => {
-            document.removeEventListener("click", onDocClick);
-            if (fieldMenu.parentElement) fieldMenu.remove();
-            prev?.(v);
-        })(handlers.onClose);
 
         addFieldWrap.appendChild(btnRow);
         content.appendChild(addFieldWrap);

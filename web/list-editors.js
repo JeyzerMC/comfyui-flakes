@@ -7,30 +7,48 @@ import { openFileBrowser, openFileLoadPicker } from "./pickers.js";
 
 // LoRA and flake-link list editors shared by the flake and model preset editors.
 
-// Transient menu anchored under a ☰ handle. `items` is [{ label, onClick }].
+// Transient menu anchored to a ☰ handle or button. `items` is [{ label, onClick }].
+// Opens below the anchor, or above it when there is more room there.
 export function openFieldMenu(anchorEl, items) {
     const menu = document.createElement("div");
     css(menu, "display:flex;flex-direction:column;gap:2px;background:#1e1e1e;border:1px solid #444;border-radius:4px;padding:4px;box-shadow:0 4px 12px rgba(0,0,0,0.5);position:fixed;z-index:10000;");
     function cleanup() {
         document.removeEventListener("click", onOutside, true);
+        document.removeEventListener("keydown", onKey);
         if (menu.parentElement) menu.remove();
     }
     function onOutside(e) {
-        if (!menu.contains(e.target) && e.target !== anchorEl) cleanup();
+        if (menu.contains(e.target)) return;
+        cleanup();
+        // A click on the anchor only closes the menu instead of reopening it.
+        if (anchorEl.contains(e.target)) e.stopPropagation();
     }
+    function onKey(e) { if (e.key === "Escape") cleanup(); }
     for (const o of items) {
         const it = document.createElement("button");
         it.textContent = o.label;
-        css(it, "text-align:left;padding:4px 8px;background:#2a2a2a;color:#ddd;border:1px solid #444;border-radius:3px;cursor:pointer;font-size:12px;");
+        css(it, "flex-shrink:0;text-align:left;padding:4px 8px;background:#2a2a2a;color:#ddd;border:1px solid #444;border-radius:3px;cursor:pointer;font-size:12px;");
         it.addEventListener("click", (e) => { e.stopPropagation(); cleanup(); o.onClick(); });
         menu.appendChild(it);
     }
     document.body.appendChild(menu);
     const rect = anchorEl.getBoundingClientRect();
-    menu.style.left = `${rect.left}px`;
-    menu.style.top = `${rect.bottom + 4}px`;
+    const vh = window.innerHeight;
+    const below = vh - rect.bottom - 8;
+    const above = rect.top - 8;
+    const up = menu.offsetHeight > below && above > below;
+    const room = up ? above : below;
+    if (menu.offsetHeight > room) {
+        menu.style.maxHeight = `${room}px`;
+        menu.style.overflow = "auto";
+    }
+    const h = menu.offsetHeight;
+    const top = up ? rect.top - 4 - h : rect.bottom + 4;
+    menu.style.top = `${Math.max(4, Math.min(top, vh - h - 4))}px`;
+    menu.style.left = `${Math.max(4, Math.min(rect.left, window.innerWidth - menu.offsetWidth - 4))}px`;
     // Defer so the opening click doesn't immediately close it.
     setTimeout(() => document.addEventListener("click", onOutside, true), 0);
+    document.addEventListener("keydown", onKey);
 }
 
 // ☰ handle for a schedulable card (LoRA / prompt / flake link, #372).
