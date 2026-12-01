@@ -917,6 +917,21 @@ def _take_ownership(data: dict[str, Any], target: str) -> None:
             lora_refs[path] = ref
         return ref or path
 
+    def cn_dests(src: str, files: list[str]) -> dict[str, str]:
+        """``cnets/`` destinations of *files* (*src*'s batch) that overwrite
+        nothing: ``<stem>_2``, ``_3``, ... for a single image, one new
+        ``<prefix>_<n>`` for a whole batch so it still groups."""
+        src_stem = os.path.splitext(os.path.basename(src))[0]
+        match = _CN_BATCH_RE.match(src_stem)
+        prefix = match.group(1) if match else src_stem
+        new_prefix, n = prefix, 1
+        while True:
+            dests = {f: os.path.join(owned, "cnets", new_prefix + os.path.basename(f)[len(prefix):]) for f in files}
+            if not any(os.path.exists(d) for d in dests.values()):
+                return dests
+            n += 1
+            new_prefix = f"{prefix}_{n}"
+
     def own_entries(loras: Any, cns: Any) -> None:
         for lora in loras if isinstance(loras, list) else ():
             if isinstance(lora, dict):
@@ -927,11 +942,13 @@ def _take_ownership(data: dict[str, Any], target: str) -> None:
             src = _external_image(cn.get("image"), moved) if isinstance(cn, dict) else None
             if not src:
                 continue
-            if os.path.isfile(src):
-                for f in _cn_batch(src):
-                    if f != src:
-                        own(f, os.path.join(owned, "cnets", os.path.basename(f)))
-            cn["image"] = own(src, os.path.join(owned, "cnets", os.path.basename(src))) or cn["image"]
+            batch = _cn_batch(src) if os.path.isfile(src) else [src]
+            # Files already moved or owned keep their place; own() ignores dest.
+            dests = cn_dests(src, [f for f in batch if os.path.normcase(f) not in moved and not _is_inside(f, owned)])
+            for f in batch:
+                if f != src:
+                    own(f, dests.get(f, f))
+            cn["image"] = own(src, dests.get(src, src)) or cn["image"]
 
     # Resolved before anything moves: the cover may be a LoRA preview or a CN
     # batch image that is about to land in the owned folder.

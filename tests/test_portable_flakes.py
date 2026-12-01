@@ -441,6 +441,48 @@ def test_save_moves_image_from_output():
         assert not os.path.exists(source)
 
 
+def test_save_renames_cn_image_on_conflict():
+    # #500: a same-named file already in cnets/ is never overwritten.
+    with _save_env() as (root, inp, _l, _ext):
+        cnets = os.path.join(root, "chars", "musashi", "cnets")
+        _write(os.path.join(cnets, "depth.png"), b"old")
+        _write(os.path.join(cnets, "depth_2.png"), b"old2")
+        _write(os.path.join(inp, "depth.png"), PNG)
+        fio.save_flake("chars/musashi", {"controlnets": [{"type": "depth", "image": "depth.png"}]})
+        assert fio.read_flake_raw("chars/musashi")["controlnets"][0]["image"] == "./musashi/cnets/depth_3.png"
+        assert (_read(os.path.join(cnets, "depth.png")), _read(os.path.join(cnets, "depth_2.png"))) == (b"old", b"old2")
+        assert _read(os.path.join(cnets, "depth_3.png")) == PNG
+
+
+def test_save_renames_whole_cn_batch_on_conflict():
+    with _save_env() as (root, inp, _l, _ext):
+        cnets = os.path.join(root, "chars", "musashi", "cnets")
+        _write(os.path.join(cnets, "001_x_1_hed.png"), b"old")
+        for fn in ("001_x_0_cover.png", "001_x_1_hed.png", "001_x_3_depth.png"):
+            _write(os.path.join(inp, "poses", fn), PNG)
+        fio.save_flake("chars/musashi", {
+            "controlnets": [{"type": "depth", "image": "poses/001_x_3_depth.png"}],
+            "cover_image": "poses/001_x_0_cover.png",
+        })
+        raw = fio.read_flake_raw("chars/musashi")
+        assert raw["controlnets"][0]["image"] == "./musashi/cnets/001_x_2_3_depth.png"
+        assert raw["cover_image"] == "./musashi/cnets/001_x_2_0_cover.png"
+        assert _read(os.path.join(cnets, "001_x_1_hed.png")) == b"old"
+        batch = sorted(os.path.basename(p) for p in fio._cn_batch(os.path.join(cnets, "001_x_2_3_depth.png")))
+        assert batch == ["001_x_2_0_cover.png", "001_x_2_1_hed.png", "001_x_2_3_depth.png"], batch
+
+
+def test_save_renames_same_basename_from_two_entries():
+    with _save_env() as (root, inp, _l, _ext):
+        _write(os.path.join(inp, "a", "pose.png"), b"a")
+        _write(os.path.join(inp, "b", "pose.png"), b"b")
+        fio.save_flake("chars/musashi", {"controlnets": [{"type": "openpose", "image": "a/pose.png"}, {"type": "depth", "image": "b/pose.png"}]})
+        cns = fio.read_flake_raw("chars/musashi")["controlnets"]
+        assert [cn["image"] for cn in cns] == ["./musashi/cnets/pose.png", "./musashi/cnets/pose_2.png"]
+        cnets = os.path.join(root, "chars", "musashi", "cnets")
+        assert (_read(os.path.join(cnets, "pose.png")), _read(os.path.join(cnets, "pose_2.png"))) == (b"a", b"b")
+
+
 def test_save_moves_legacy_sibling_cover():
     with _save_env() as (root, _, _l, _ext):
         _write(os.path.join(root, "chars", "musashi.png"), PNG)
